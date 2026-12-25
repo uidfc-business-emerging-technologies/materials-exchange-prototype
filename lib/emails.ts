@@ -189,7 +189,7 @@ export const EMAILS: EmailTemplate[] = [
     ],
     cta: {
       label: "View your resource page",
-      href: "/r/0171?own=1",
+      href: "/r/0171",
     },
     why: "You got this email because you submitted materials to the Teaching Materials Exchange.",
   },
@@ -211,7 +211,7 @@ export const EMAILS: EmailTemplate[] = [
     },
     cta: {
       label: "Update your submission",
-      href: "/contribute",
+      href: "/account#acc-resources",
     },
     why: "You got this email because you submitted materials to the Teaching Materials Exchange.",
   },
@@ -234,7 +234,7 @@ export const EMAILS: EmailTemplate[] = [
     ],
     cta: {
       label: "View your resource page",
-      href: "/r/0171?published=1",
+      href: "/r/0171",
     },
     after: ["Download and course counts appear on the page as instructors use it."],
     why: "You got this email because you submitted materials to the Teaching Materials Exchange.",
@@ -257,7 +257,7 @@ export const EMAILS: EmailTemplate[] = [
     rows: [["Reason", "Rights to share are unclear"]],
     cta: {
       label: "Go to My resources",
-      href: "/account",
+      href: "/account#acc-resources",
     },
     after: ["Your files stay in My resources as a draft. Only you and your co-authors can see them."],
     why: "You got this email because you submitted materials to the Teaching Materials Exchange.",
@@ -269,13 +269,13 @@ export const EMAILS: EmailTemplate[] = [
     short: "8:00 AM on weekdays",
     when: "Sent at 8:00 AM on weekdays to admins who turn it on in Your email alerts.",
     to: "Jamie Morales <jmorales@illinois.edu>",
-    subject: "3 verifications and 1 submission waiting",
-    pre: "The oldest verification has waited 1 day.",
+    subject: "3 verifications and 4 submissions waiting",
+    pre: "The oldest submission has waited 1 day.",
     hello: "Good morning, Jamie.",
     title: "What's waiting today",
     rows: [
-      ["Verifications", "3 waiting. The oldest has waited 1 day."],
-      ["Submissions", "1 in review, resubmitted after changes"],
+      ["Verifications", "3 waiting. Morgan Blake is on a 2nd request."],
+      ["Submissions", "4 in review, 2 with flags. The oldest has waited 1 day."],
       ["Within the promise", "100% over the last 30 days"],
     ],
     cta: {
@@ -329,7 +329,7 @@ export const EMAILS: EmailTemplate[] = [
     rows: [
       ["Verifications", "14 decided, all within 2 business days"],
       ["Submissions", "3 published, 1 sent back for changes"],
-      ["Downloads", "1,284"],
+      ["Downloads", "298"],
       ["New verified instructors", "15"],
       ["Course reports", "9"],
     ],
@@ -394,7 +394,7 @@ export const EMAILS: EmailTemplate[] = [
     rows: [["Reason", "Contains personal data"]],
     cta: {
       label: "Go to My resources",
-      href: "/account",
+      href: "/account#acc-resources",
     },
     after: ["Upload a fixed file from My resources and we'll review it again, or reply to this email with questions."],
     why: "You got this email because you are an author of this resource.",

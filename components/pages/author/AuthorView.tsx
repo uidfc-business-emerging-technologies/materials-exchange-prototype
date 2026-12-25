@@ -2,7 +2,9 @@
 
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { allResources, authorInstitution, AUTHORS, byId, detailFor } from "@/lib/data";
+import { useCatalog } from "@/lib/catalog";
+import { copyText } from "@/lib/clipboard";
+import { authorInstitution, AUTHORS, MEMBERS, unlisted } from "@/lib/data";
 import { useDemo } from "@/lib/demo";
 import { Button } from "@/components/ui/Button";
 import { infoToast } from "@/components/ui/overlays";
@@ -13,22 +15,22 @@ import styles from "./Author.module.css";
 
 /** Author page: everything a faculty member would link to in a promotion file. */
 export function AuthorView({ name }: { name: string }) {
-  const { auth } = useDemo();
+  const { auth, me } = useDemo();
+  // Your own page shows what you saved in Account.
+  const own = me.name === name && me.shown ? me : undefined;
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const mine = allResources()
-    .filter((r) => r.authors.split(", ").includes(name))
-    .sort((a, b) => b.added - a.added);
-  const ids = mine.map((r) => r.id);
-  const inst = authorInstitution(name);
+  const cat = useCatalog();
+  const works = cat.newest.filter((r) => cat.get(r.id)?.people.some((p) => p.name === name));
+  const inst = own?.inst || (works.length && cat.get(works[0].id)?.people.find((p) => p.name === name)?.inst) || authorInstitution(name) || MEMBERS.find((m) => m.name === name)?.inst || unlisted.find((r) => r.authors.includes(name))?.inst || "";
   const co: Record<string, number> = {};
-  mine.forEach((r) => r.authors.split(", ").forEach((x) => x !== name && (co[x] = (co[x] || 0) + 1)));
+  works.forEach((r) => cat.get(r.id)?.people.forEach((p) => p.name !== name && (co[p.name] = (co[p.name] || 0) + 1)));
   const usual = Object.keys(co).sort((a, b) => co[b] - co[a])[0];
-  const { title = "", orcid = "", since = 2026 } = AUTHORS[name] || {};
-  const works = ids.map((id) => byId(id)).filter((r) => !!r);
-  const details = ids.map((id) => detailFor(id));
+  const { title: listed = "", orcid = "", since = 2026 } = AUTHORS[name] || {};
+  const title = own ? own.title : listed;
+  const details = works.map((r) => cat.detail(r.id)).filter((d) => !!d);
   const downloads = details.reduce((n, d) => n + d.downloads, 0);
   const courses = details.reduce((n, d) => n + d.courses, 0);
   const external = (e: React.MouseEvent) => {
@@ -36,11 +38,10 @@ export function AuthorView({ name }: { name: string }) {
     infoToast("Opens on the author’s own site.");
   };
 
-  const copyAll = () => {
-    try {
-      navigator.clipboard?.writeText(details.map((d) => d.cite.lead + d.cite.italic + d.cite.tail).join("\n\n")).catch(() => {});
-    } catch {
-      // The citations stay on screen to select by hand.
+  const copyAll = async () => {
+    if (!(await copyText(details.map((d) => d.cite.lead + d.cite.italic + d.cite.tail).join("\n\n")))) {
+      infoToast("Your browser blocked copying. Select the citations and copy them instead.");
+      return;
     }
     setCopied(true);
     clearTimeout(timer.current);
@@ -54,7 +55,7 @@ export function AuthorView({ name }: { name: string }) {
           <AuthorAvatar name={name} size="clamp(96px, 11vw, 152px)" eager className={styles.portrait} />
           <div className={styles.whoText}>
             <p className={styles.eyebrow}>Author</p>
-            <h1 className={styles.h1}>{name}</h1>
+            <h1 className={styles.h1}>{own?.shown || name}</h1>
             <p className={styles.role}>
               {title}
               {title ? <br /> : null}
@@ -96,15 +97,19 @@ export function AuthorView({ name }: { name: string }) {
             Materials
           </h2>
           <span className={styles.meta}>
-            Contributing since {since}
+            {works.length ? "Contributing since " + since : ""}
             {usual ? " · Usually with " + usual : ""}
           </span>
         </div>
         <DividedGrid min={300} className={styles.grid}>
-          {works.map((r) => (r ? <ResourceCard key={r.id} resource={r} locked={auth !== "verified"} /> : null))}
+          {works.map((r) => (
+            <ResourceCard key={r.id} resource={r} locked={auth !== "verified"} />
+          ))}
         </DividedGrid>
+        {!works.length ? <p className={styles.sub}>Nothing published right now.</p> : null}
       </section>
 
+      {works.length ? (
       <section aria-labelledby="cite-h" className={styles.cite}>
         <div className={styles.sectionHead}>
           <h2 id="cite-h" className={styles.h2}>
@@ -113,7 +118,7 @@ export function AuthorView({ name }: { name: string }) {
           {copied ? (
             <span role="status" className={styles.copied}>
               <Check size={16} aria-hidden />
-              Copied {ids.length} {ids.length === 1 ? "citation" : "citations"}
+              Copied {works.length} {works.length === 1 ? "citation" : "citations"}
             </span>
           ) : (
             <Button variant="secondary" onClick={copyAll}>
@@ -130,12 +135,13 @@ export function AuthorView({ name }: { name: string }) {
               <i>{d.cite.italic}</i>
               {d.cite.tail}
               <span className={styles.usage}>
-                {d.downloads} downloads · Used in {d.courses} courses
+                {d.downloads.toLocaleString("en-US")} {d.downloads === 1 ? "download" : "downloads"} · Used in {d.courses} {d.courses === 1 ? "course" : "courses"}
               </span>
             </li>
           ))}
         </ol>
       </section>
+      ) : null}
     </div>
   );
 }

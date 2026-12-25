@@ -61,32 +61,41 @@ A material's type and disciplines link to Browse with that filter applied, where
 
 ## Demo state
 
-There is no backend. Use the **View as** switch (bottom right, or in the admin sidebar) to see the site as a guest, a verified instructor, or an admin.
+There is no backend. Use the **View as** switch (bottom right, or in the admin sidebar) to see the site as a guest, a verified instructor, or an admin. On a phone it's one small button that opens the three choices.
 
 - Who you are signed in as lives in a `tme-demo` cookie, so pages render the right access state on the server.
-- Everything else you do (saves, downloads, drafts, admin edits) lives in `localStorage` on your browser.
+- Everything else you do (saves, downloads, drafts, submissions, profile changes, admin decisions) lives in `localStorage` on your browser, also under `tme-demo`.
 - Signing out resets the demo.
+- "Today" in the sample content is Friday, October 23, 2026. Things you do yourself show your own clock's time.
+
+What you do on one screen shows on the others, because they all read the same catalog (`lib/catalog.ts`): the sample materials plus the changes saved in your browser. A good way to see it:
+
+1. View as an instructor, and send something from `/contribute`. It shows as In review on `/account`, and gets its own page that only its authors and admins can open.
+2. View as an admin. It's first in the Submissions queue. Approve it, ask for a change, or decline it.
+3. An approved material is in Browse, on Home, and on its author's page. One sent back shows the admin's message on `/account` and in the form.
+
+Editing a published material works the same way: the version that's up stays until an admin approves the update.
 
 ## Pages
 
 | Path | Screen |
 | --- | --- |
 | `/` | Home |
-| `/browse` | Browse, with filters, sort, grid or list view, and 20 materials a page. The search, filters, sort, and page are in the URL (`/browse?disc=Audit&tools=Excel&sort=newest&page=2`), so Back and shared links show the same results |
-| `/r/0142` | Resource (`?own=1` shows it to its authors) |
+| `/browse` | Browse, with filters, sort, grid or list view, and 20 materials a page. The search, filters, sort, and page are in the URL (`/browse?disc=Audit&tools=Excel&sort=newest&page=2`), so Back and shared links show the same results. Search finds words in any order, authors, institutions, tools, and common other names (`chatgpt` finds Generative AI) |
+| `/r/0142` | Resource. Its authors see their own version of it; one that isn't published opens only for its authors and admins |
 | `/r/0142/files/lakeside-solution.xlsx` | File, locked or unlocked by access |
-| `/verify` | Verify instructor status (`?state=expired` and other states) |
-| `/contribute` | Contribute a resource, five steps. It's a prototype, so nothing is checked: open any step from the progress bar, in any order, and submit with fields empty. Add a co-author who's a member by their email (try `kmensah@eastmoor.edu`) |
+| `/verify` | Verify instructor status. It opens wherever the signed-in person's verification stands; `?state=form`, `review`, `declined`, or `expired` opens another state, unless the person is already verified |
+| `/contribute` | Contribute a resource, five steps. It's a prototype, so nothing is checked: open any step from the progress bar, in any order, and submit with fields empty. The draft saves as you type, and `?edit=0178` opens it again, or opens a submission or published material of yours to change. Add a co-author who's a member by their email (try `kmensah@eastmoor.edu`) |
 | `/sign-in`, `/reset-password` | Sign in, create account (passwords of 8 or more characters), reset password (`?expired=1`). Sign in and Create account each have a watercolor on a quiet Northstar pattern |
 | `/account` | Account |
 | `/authors/dana-whitfield` | Author profile |
 | `/about` | About the exchange: why it exists, what it holds to, who runs it, and who supports it |
 | `/licenses` | Licenses: what each Creative Commons license lets people do. CC BY 4.0 is the default |
 | `/r/0066`, `/r/0999` | Unpublished resource, page not found |
-| `/admin` | Dashboard |
-| `/admin/verification`, `/admin/verification/akim` | Verification queue and decision |
-| `/admin/submissions`, `/admin/submissions/TME-0171` | Submissions and review |
-| `/admin/materials`, `/admin/materials/TME-0142` | Materials and edit material |
+| `/admin` | Dashboard, with live counts of what's waiting |
+| `/admin/verification`, `/admin/verification/akim` | Verification queue and decision. A decision can be undone, and the keyboard shortcuts can be turned off |
+| `/admin/submissions`, `/admin/submissions/TME-0171` | Submissions and review: the files, what the checks flagged, what changed since the last version, and the message to the authors. A decision can be undone |
+| `/admin/materials`, `/admin/materials/TME-0142` | Materials and edit material. Edit pages ask before you leave with unsaved changes |
 | `/admin/users`, `/admin/users/praman` | Users and edit user |
 | `/admin/emails` | Every email the exchange sends (`?t=ver-ok` opens one) |
 | `/library` | Image library: every material cover, author portrait, and 3D object image (linked from the footer) |
@@ -99,15 +108,21 @@ app/
   admin/         admin screens: dashboard, verification, submissions, materials, users, emails
 components/
   ui/            Base UI wrappers: Button, Badge, controls (Checkbox, Select, RadioCards, Switch, TextField, Segmented), overlays (Menu, Modal, Tabs, Disclosure, Toast)
-  site/          SiteHeader, SiteFooter, PatternCover, MaterialCover, CutoutRain, Illustration, AuthorAvatar, SplitArt, ResourceCard, DividedGrid, ViewAs, Mark
-  admin/         AdminShell, AdminCollection (shared table), queues, review, dashboard, emails, edit pages
+  site/          SiteHeader, SiteFooter, PatternCover, PatternArt, MaterialCover, CutoutRain, Illustration, AuthorAvatar, SplitArt, ResourceCard, DividedGrid, ViewAs, Mark
+  admin/         AdminShell, AdminCollection (shared table: search, tabs, sorting, bulk actions), queues.ts (what's waiting and what was decided), review, dashboard, emails, edit pages
   pages/         page-level views
 lib/
   data.ts        sample content and author profiles (all people and most institutions are fictional)
+  unlisted.ts    sample materials that aren't in Browse: in review, sent back, declined, or unpublished
+  catalog.ts     every material as it is right now: the sample content plus the changes saved in this browser
+  search.ts      how search matches words, names, and tools
   overviews.ts   each material's overview (a few paragraphs) and learning objectives
   admin-data.ts  applicants, submissions, and users for the admin screens
   emails.ts      every email template shown on the admin Emails page
   demo.tsx       demo state provider
+  return-to.ts   checks that a ?returnTo= address is a page on this site
+  clipboard.ts   copy to the clipboard, and say whether it worked
+  use-heading-focus.ts  moves the focus to the heading when a page changes step
   pattern.ts     discipline to Tabbied design and palette mapping
   covers.ts      material cover image files, and the placeholder covers
 ```
@@ -119,6 +134,8 @@ lib/
 - The home hero uses Mixtape in light grays (`NEUTRAL_PALETTE` in `lib/pattern.ts`), so the color photos on it stand out.
 - Between Browse by discipline and How it works, a tall, full-width band of Curl loops in very light neutral grays (`CURL_PALETTE`) runs edge to edge, fading in at the top and out at the bottom. Its ground is transparent (`PatternCover`'s `transparent`), so the page shows through the loops.
 - The art beside forms keeps its discipline's colors.
+
+The patterns' code (`PatternArt`) loads after the page does, and each pattern fades in, so the page itself doesn't wait for it.
 
 Patterns are decorative and hidden from assistive technology. Covers change slowly, unless the visitor prefers reduced motion or turns animations off in the footer.
 

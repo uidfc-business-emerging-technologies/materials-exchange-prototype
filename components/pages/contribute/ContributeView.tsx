@@ -46,94 +46,25 @@ import {
   X,
   Circle,
 } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { PLACEHOLDER_COVERS, placeholderCover } from "@/lib/covers";
-import { authorHref, disciplines, memberByEmail, resourceHref, type DisciplineKey, type FileIconName, type LicenseName, type Member, type ResourceDetail, type ResourceType } from "@/lib/data";
+import { snapshot, useCatalog, type MaterialPatch, type MyMaterial } from "@/lib/catalog";
+import { PLACEHOLDER_COVERS } from "@/lib/covers";
+import { authorHref, disciplines, memberByEmail, NEW_IDS, resourceHref, resourceIdFromSlug, SAMPLE_DRAFT, type DisciplineKey, type LicenseName, type Member, type ResourceType } from "@/lib/data";
 import { useDemo } from "@/lib/demo";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, RadioCards, Select, TextField } from "@/components/ui/controls";
 import { DataIcon } from "@/components/ui/DataIcon";
-import { infoToast } from "@/components/ui/overlays";
+import { infoToast, toast } from "@/components/ui/overlays";
 import { AuthorAvatar } from "@/components/site/AuthorAvatar";
 import { Illustration, type IllustrationName } from "@/components/site/Illustration";
 import { MaterialCover } from "@/components/site/MaterialCover";
-import { signInHref } from "@/components/site/SiteHeader";
+import { signInHref, verifyHref } from "@/components/site/SiteHeader";
+import { blankForm, CO_AUTHORS, DRAFT, EMAIL, fileMeta, formFrom, GATED, iconFor, LEVELS, makeFile, OWN_COVER, payrollDraft, placeholderAt, roleFiles, ROLES, SAMPLE, savedAgo, toSent, type AiKey, type AuthorRow, type FormState, type Lookup, type Upload as UploadRow } from "./form";
 import styles from "./Contribute.module.css";
 
-// ---------- Model ----------
-
-type Status = "uploading" | "accepted" | "flagged" | "rejected";
-type Phase = "empty" | "reading" | "uploaded" | "drafted";
-
-interface Upload {
-  id: number;
-  name: string;
-  meta: string;
-  icon: FileIconName;
-  role: string;
-  anyone: boolean;
-  aiRole: boolean;
-  status: Status;
-  pct: number;
-  final: Exclude<Status, "uploading">;
-  msg: string;
-}
-
-interface AuthorRow {
-  id: string;
-  name: string;
-  title: string;
-  inst: string;
-  link: string;
-  you?: boolean;
-  editing?: boolean;
-  isNew?: boolean;
-  found?: boolean;
-  /** A member of the exchange, added by email: their details come from their profile. */
-  member?: boolean;
-}
-
-/** What finding a co-author by email turned up. */
-type Lookup = { kind: "invalid" } | { kind: "none"; email: string } | { kind: "listed"; name: string } | { kind: "found"; member: Member } | { kind: "added"; name: string };
-
-type AiKey = "title" | "type" | "disc" | "level" | "time" | "summary" | "objectives" | "tools" | "topics";
-
-interface State {
-  n: number;
-  phase: Phase;
-  autofill: boolean;
-  readStep: number;
-  dragOver: boolean;
-  drafted: boolean;
-  /** Which placeholder cover the preview shows (PLACEHOLDER_COVERS, wrapping around). */
-  coverN: number;
-  lic: number;
-  type: ResourceType;
-  discs: DisciplineKey[];
-  level: string;
-  time: string;
-  title: string;
-  summary: string;
-  objectives: string[];
-  tools: string[];
-  topics: string[];
-  toolDraft: string;
-  topicDraft: string;
-  authors: AuthorRow[];
-  corresponding: string;
-  memberEmail: string;
-  lookup: Lookup | null;
-  nextId: number;
-  uploads: Upload[];
-  ai: Partial<Record<AiKey, boolean | "check">>;
-  attest: boolean[];
-  awards: boolean;
-}
-
-const GATED = ["Teaching note", "Solution"];
-const ROLES = ["Case", "Dataset", "Teaching note", "Solution", "Exhibit", "Slides", "Starter file", "Instructions", "Other"];
-const LEVELS = ["Introductory undergraduate", "Upper undergraduate", "Graduate", "MBA"];
 const STEP_LABELS = ["Files", "Basics", "Authors", "License", "Review"];
 /** Each step's icon, on the button that continues to it. */
 const STEP_ICONS = [FolderOpen, Tag, Users, Stamp, Glasses];
@@ -152,90 +83,6 @@ const ATTESTATIONS: { text: string; art: IllustrationName }[] = [
 ];
 /** Prototype only: members to try in Add a co-author. Every author on the exchange is a member. */
 const SAMPLE_MEMBERS = ["kmensah@eastmoor.edu", "gokafor@prairielakes.edu"];
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** The new submission's placeholder cover until the contributor shuffles it. */
-const FIRST_COVER = PLACEHOLDER_COVERS.indexOf(placeholderCover("TME-0171"));
-
-const SAMPLE = [
-  { name: "genai-monthly-close-case.pdf", meta: "PDF, 1.4 MB" },
-  { name: "prompt-log-exhibit.pdf", meta: "PDF, 880 KB", flag: "Possible personal data: 2 email addresses on page 3. Mask them before you submit, or an admin will ask you to." },
-  { name: "genai-close-teaching-note.pdf", meta: "PDF, 2.1 MB" },
-  { name: "close-workpapers.xlsm", meta: "XLSM, 3.2 MB" },
-];
-
-function iconFor(role: string, name: string): FileIconName {
-  const ext = (name.split(".").pop() || "").toLowerCase();
-  if (role === "Teaching note") return "book-open";
-  if (role === "Solution") return "key-round";
-  if (/^(xlsx|xls|xlsm|csv)$/.test(ext)) return "file-spreadsheet";
-  if (ext === "ipynb") return "file-code";
-  return "file-text";
-}
-
-function makeFile(f: { name: string; meta: string; flag?: string }, id: number): Upload {
-  const ext = (f.name.split(".").pop() || "").toLowerCase();
-  let final: Upload["final"] = "accepted";
-  let msg = "";
-  if (/^(xlsm|docm|pptm|xlsb)$/.test(ext)) {
-    final = "rejected";
-    msg = "Files with macros can't be shared. Save it as .xlsx and upload it again.";
-  } else if (/^(exe|dmg|app|bat|sh|js|msi)$/.test(ext)) {
-    final = "rejected";
-    msg = "This file type can't be shared.";
-  } else if (f.flag) {
-    final = "flagged";
-    msg = f.flag;
-  }
-  return { id, name: f.name, meta: f.meta, icon: iconFor("", f.name), role: "", anyone: true, aiRole: false, status: "uploading", pct: 0, final, msg };
-}
-
-function guessRole(name: string) {
-  const low = name.toLowerCase();
-  const ext = low.split(".").pop() || "";
-  if (/teaching|note/.test(low)) return "Teaching note";
-  if (/solution|answer|key/.test(low)) return "Solution";
-  if (/exhibit|appendix/.test(low)) return "Exhibit";
-  if (/slide/.test(low) || /^pptx?$/.test(ext)) return "Slides";
-  if (/^(csv|xlsx|xls)$/.test(ext)) return "Dataset";
-  if (ext === "ipynb") return "Starter file";
-  if (/instruction|assignment/.test(low)) return "Instructions";
-  return "Case";
-}
-
-function roleFiles(list: Upload[], existing: Upload[] = []): Upload[] {
-  let caseSeen = existing.some((f) => f.role === "Case");
-  return list.map((f) => {
-    if (f.final === "rejected" || f.role) return f;
-    let role = guessRole(f.name);
-    if (role === "Case") {
-      if (caseSeen) role = "Other";
-      caseSeen = true;
-    }
-    return { ...f, role, anyone: !GATED.includes(role), aiRole: true, icon: iconFor(role, f.name) };
-  });
-}
-
-const DRAFT: Partial<State> = {
-  title: "Generative AI in the Monthly Close",
-  type: "Case",
-  discs: ["emtech", "ais"],
-  level: "MBA",
-  time: "90 minutes",
-  summary: "Students review how a controller's team used a generative AI assistant during the monthly close and decide which uses need new review controls.",
-  objectives: ["Map where generative AI fits in a monthly close checklist.", "Find errors in AI-drafted reconciliation notes and journal entry explanations.", "Design review controls for AI-assisted close work."],
-  tools: ["Generative AI", "Excel"],
-  topics: ["monthly close", "internal controls", "AI governance"],
-  ai: { title: true, type: true, disc: true, level: "check", time: true, summary: true, objectives: true, tools: true, topics: true },
-};
-
-const CO_AUTHORS: AuthorRow[] = [{ id: "so", name: "Sam Ortega", title: "Assistant Professor of Information Systems", inst: "Prairie Lakes College", link: "", found: true }];
-
-function fileMeta(f: File) {
-  const ext = (f.name.split(".").pop() || "file").toUpperCase();
-  const kb = (f.size || 0) / 1024;
-  return ext + ", " + (kb < 1024 ? Math.max(1, Math.round(kb)) + " KB" : (kb / 1024).toFixed(1) + " MB");
-}
-
 const DraftedTag = ({ check }: { check?: boolean }) =>
   check ? (
     <Badge tone="warn" icon={<TriangleAlert size={12} aria-hidden />} className={styles.aiTag}>
@@ -256,45 +103,99 @@ const SourceNote = ({ children }: { children: React.ReactNode }) => (
 
 // ---------- Component ----------
 
-export function ContributeView() {
+type Mine = Record<string, MyMaterial>;
+
+/**
+ * Share your materials. The form saves itself as you go, under the new material's ID, and the address
+ * gets ?edit= so reloading or coming back later opens the same draft. ?edit= also opens a submission or a
+ * published material of yours to change. ?sent= is the page after sending.
+ */
+export function ContributeView({ objectives }: { objectives?: string[] }) {
   const demo = useDemo();
+  const cat = useCatalog();
+  const router = useRouter();
+  const params = useSearchParams();
   const me = demo.me;
-  const fresh = (): State => ({
-    n: 1,
-    phase: "empty",
-    autofill: true,
-    readStep: 0,
-    dragOver: false,
-    drafted: false,
-    coverN: FIRST_COVER,
-    lic: 0,
-    type: "Case",
-    discs: [],
-    level: "Upper undergraduate",
-    time: "",
-    title: "",
-    summary: "",
-    objectives: [""],
-    tools: [],
-    topics: [],
-    toolDraft: "",
-    topicDraft: "",
-    authors: [{ id: "me", name: me.name, you: true, title: me.title, inst: me.inst, link: "" }],
-    corresponding: "me",
-    memberEmail: "",
-    lookup: null,
-    nextId: 20,
-    uploads: [],
-    ai: {},
-    attest: ATTESTATIONS.map(() => false),
-    awards: false,
-  });
-  const [s, setS] = useState<State>(fresh);
-  const [outcome, setOutcome] = useState<"review" | "published" | null>(null);
-  const upd = (patch: Partial<State> | ((st: State) => Partial<State>)) => setS((st) => ({ ...st, ...(typeof patch === "function" ? patch(st) : patch) }));
+  const mine = demo.get<Mine>("mine", {});
+  const firstTime = demo.get("fresh", false);
+  const [s, setS] = useState<FormState>(() => blankForm(me));
+  /** The material being worked on; "" for a new one until something is entered. */
+  const [id, setId] = useState("");
+  const [sentId, setSentId] = useState("");
+  /** Which address the form was filled in for; null until it has been. */
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState(0);
+  const touched = useRef(false);
+  const upd = (patch: Partial<FormState> | ((st: FormState) => Partial<FormState>)) => {
+    touched.current = true;
+    setS((st) => ({ ...st, ...(typeof patch === "function" ? patch(st) : patch) }));
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   const readTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const uploading = s.uploads.some((f) => f.status === "uploading");
+
+  const edit = resourceIdFromSlug(params?.get("edit") || "");
+  const sent = resourceIdFromSlug(params?.get("sent") || "");
+  const want = params?.get("sent") ? "sent:" + sent : params?.get("edit") ? edit : "";
+
+  // Open what the address asks for: a draft where it was left, something already sent, or a new form.
+  useEffect(() => {
+    if (!demo.ready || demo.auth !== "verified" || loaded === want || (want && want === id)) return;
+    clearTimeout(readTimer.current);
+    if (id) save.current(true);
+    touched.current = false;
+    setLoaded(want);
+    setSentId(want.startsWith("sent:") && mine[sent]?.sent ? sent : "");
+    const m = mine[edit];
+    const entry = want ? cat.pending(edit) : undefined;
+    const form =
+      (m?.form as FormState | undefined) ||
+      (!demo.get<Record<string, unknown>>("edits-mats", {})[edit] && (m?.sentForm as FormState | undefined)) ||
+      (entry?.people.some((p) => p.name === me.name) ? formFrom(entry, me, objectives) : edit === SAMPLE_DRAFT && !firstTime ? payrollDraft(me) : undefined);
+    setId(form ? edit : "");
+    setSavedAt(m?.form ? m.savedAt || 0 : 0);
+    setS(form ? { ...form, dragOver: false, lookup: null, ...(m?.form ? {} : { n: edit === SAMPLE_DRAFT ? form.n : 1, attest: form.attest.map(() => false) }) } : blankForm(me));
+    if (form?.phase === "reading") read();
+    if (want && !form && !want.startsWith("sent:")) infoToast("We couldn't find that draft, so this is a new one.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo.ready, demo.auth, want]);
+
+  // ---------- Saving ----------
+  const latest = useRef({ s, id });
+  latest.current = { s, id };
+  const save = useRef((_leaving?: boolean) => {});
+  save.current = (leaving) => {
+    if (!touched.current) return;
+    touched.current = false;
+    const { s: form, id: current } = latest.current;
+    const at = Date.now();
+    const target = current || NEW_IDS.find((x) => !mine[x]) || NEW_IDS[0];
+    demo.set((data) => {
+      const all = (data.mine || {}) as Mine;
+      return { mine: { ...all, [target]: { ...all[target], gone: undefined, form: { ...form, dragOver: false }, savedAt: at, title: form.title.trim() } } };
+    });
+    if (leaving) return;
+    setSavedAt(at);
+    if (!current) {
+      setId(target);
+      setLoaded(target);
+      window.history.replaceState(null, "", "/contribute?edit=" + target.slice(4));
+    }
+  };
+  // A moment after the last change, and right away when leaving.
+  useEffect(() => {
+    if (!touched.current) return;
+    const t = setTimeout(() => save.current(), 500);
+    return () => clearTimeout(t);
+  }, [s]);
+  useEffect(() => {
+    const flush = () => save.current(true);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   // Simulated upload progress.
   useEffect(() => {
@@ -305,6 +206,7 @@ export function ContributeView() {
         uploads: st.uploads.map((f) => {
           if (f.status !== "uploading") return f;
           const pct = Math.min(100, f.pct + 6 + (f.id % 3) * 4);
+          if (pct >= 100) touched.current = true;
           return pct >= 100 ? { ...f, pct: 100, status: f.final } : { ...f, pct };
         }),
       }));
@@ -355,85 +257,51 @@ export function ContributeView() {
     if (first && s.autofill) read();
   };
 
-  const updFile = (id: number, patch: Partial<Upload>) => upd((st) => ({ uploads: st.uploads.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
+  const updFile = (id: number, patch: Partial<UploadRow>) => upd((st) => ({ uploads: st.uploads.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
   const updAuthor = (i: number, patch: Partial<AuthorRow>) => upd((st) => ({ authors: st.authors.map((a, j) => (j === i ? { ...a, ...patch } : a)) }));
-  const unAi = (k: AiKey) => (st: State) => ({ ai: { ...st.ai, [k]: false } });
+  const unAi = (k: AiKey) => (st: FormState) => ({ ai: { ...st.ai, [k]: false } });
 
   const mainD: DisciplineKey = s.discs[0] || "other";
-  const placeholder = PLACEHOLDER_COVERS[s.coverN % PLACEHOLDER_COVERS.length];
+  const placeholder = placeholderAt(s.coverN);
   const discLabels = s.discs.map((k) => disciplines.find((d) => d.d === k)?.label).filter(Boolean) as string[];
   const discLabel = discLabels.join(", ") || "Discipline";
-  const names = s.authors.map((a) => a.name).filter(Boolean);
-  const authorNames = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0] || "";
   const caseName = s.uploads.find((f) => f.role === "Case")?.name || "your case file";
   const noteName = s.uploads.find((f) => f.role === "Teaching note")?.name || "your teaching note";
 
-  const buildDetail = (status: "review" | "published"): ResourceDetail & { placeholder: string } => {
-    const insts = s.authors.map((a) => a.inst);
-    const same = insts.every((x) => x === insts[0]);
-    const byline = same
-      ? names.map((n, i) => ({ name: n, after: i < names.length - 1 ? (i === names.length - 2 ? " and " : ", ") : ", " + insts[0] }))
-      : s.authors.map((a, i) => ({ name: a.name, after: ", " + a.inst + (i < s.authors.length - 1 ? ", and " : "") }));
-    const apa = names.map((n) => {
-      const p = n.split(" ");
-      return p[p.length - 1] + ", " + p[0][0] + ".";
+  const current = id ? cat.get(id) : undefined;
+  const live = current?.status === "published";
+  const returned = id ? cat.pending(id)?.returned : undefined;
+
+  const submit = () => {
+    clearTimeout(readTimer.current);
+    touched.current = false;
+    const target = id || NEW_IDS.find((x) => !mine[x]) || NEW_IDS[0];
+    const version = live ? (cat.detail(target)?.versionList.length || 1) + 1 : 1;
+    demo.set((data) => {
+      const { form: _form, savedAt: _savedAt, gone: _gone, ...rest } = ((data.mine || {}) as Mine)[target] || {};
+      const { [target]: decision, ...subs } = (data["edits-subs"] || {}) as Record<string, { history?: { when: string; what: string }[] }>;
+      // What an admin changed before is in the form now, so only the choices that aren't content stay.
+      const { [target]: patch, ...mats } = (data["edits-mats"] || {}) as Record<string, MaterialPatch>;
+      return {
+        mine: { ...(data.mine as Mine), [target]: { ...rest, sent: toSent(s, target, version, current && { used: current.r.used, added: current.r.added }), sentForm: { ...s, n: 1, ai: {} }, log: decision?.history || rest.log, asked: returned?.kind === "changes" ? returned.message : undefined, ...(live && current ? { approved: snapshot(current) } : {}) } },
+        "edits-subs": subs,
+        "edits-mats": patch ? { ...mats, [target]: { status: patch.status, featured: patch.featured, history: patch.history } } : mats,
+      };
     });
-    const apaStr = apa.length === 1 ? apa[0] : apa.slice(0, -1).join(", ") + ", & " + apa[apa.length - 1];
-    const files = s.uploads
-      .filter((f) => f.status !== "rejected")
-      .map((f) => {
-        const [format, size] = f.meta.split(", ");
-        return { role: f.role || "Other", icon: f.icon, name: f.name, format, size, gated: !f.anyone, flag: status === "review" && f.status === "flagged" ? "Flagged: possible personal data" : "" };
-      });
-    const pub = files.filter((f) => !f.gated).length;
-    const lic = LICENSES[s.lic].code;
-    const title = s.title.trim() || "Untitled";
-    return {
-      id: "TME-0171",
-      d: mainD,
-      placeholder,
-      discipline: discLabels.join(", ") || "Other",
-      type: s.type,
-      aboutTitle: "About this " + s.type.toLowerCase(),
-      title,
-      summary: s.summary,
-      byline,
-      about: [s.summary],
-      meta: (status === "review" ? "Submitted" : "Published") + " October 2026 · Version 1 · " + lic,
-      objectives: s.objectives.filter((o) => o.trim()),
-      time: s.time,
-      level: s.level,
-      tested: "Spring 2026",
-      tools: s.tools,
-      authors: s.authors.map((a) => ({ initials: a.name.split(" ").map((x) => x[0]).join(""), name: a.name, title: a.title, inst: a.inst })),
-      files,
-      totalAll: files.length + " files",
-      allLabel: "Download all " + files.length + " files",
-      allMeta: "One ZIP file",
-      publicMeta: pub + (pub === 1 ? " file" : " files") + " in one ZIP",
-      cite: { lead: apaStr + " (2026). ", italic: title.charAt(0) + title.slice(1).toLowerCase(), tail: " (Version 1) [Teaching " + s.type.toLowerCase() + "]. Teaching Materials Exchange." + (status === "review" ? "" : " https://tme.illinois.edu/r/0171") },
-      citeNote: status === "review" ? "The link is added when this is published." : "",
-      license: lic,
-      downloads: 0,
-      courses: 0,
-      versions: "1 version",
-      versionList: [{ v: "Version 1", date: "October 2026", note: status === "review" ? "Submitted for review." : "First published." }],
-      related: ["TME-0166", "TME-0127", "TME-0109"],
-    };
+    setId("");
+    setSentId(target);
+    setLoaded("sent:" + target);
+    window.history.replaceState(null, "", "/contribute?sent=" + target.slice(4));
+    scrollTop();
   };
+  const next = () => (s.n === 5 ? submit() : goTo(s.n + 1));
 
-  const next = () => {
-    if (s.n === 5) {
-      const result = "review";
-      demo.set({ submitted: { status: result, detail: buildDetail(result) } });
-      setOutcome(result);
-      scrollTop();
-      return;
-    }
-    goTo(s.n + 1);
+  const saveExit = () => {
+    const had = touched.current || savedAt;
+    save.current(true);
+    if (had) toast("Draft saved in My resources.");
+    router.push("/account#acc-resources");
   };
-
-  const saveExit = () => infoToast("Draft saved. You can finish it from My resources.");
 
   /** Find a member by the email they sign in with. Only a full email finds someone, so nobody can browse the members. */
   const findMember = (email = s.memberEmail) => {
@@ -457,9 +325,9 @@ export function ContributeView() {
   if (demo.auth !== "verified") {
     const gate = {
       out: { Icon: Lock, note: "Sign in with your school email, then verify you teach. Most instructors are verified in a few seconds.", label: "Sign in to start", href: signInHref("/contribute", { verify: true }) },
-      member: { Icon: Shield, note: "Verify you teach first. Most instructors are verified in a few seconds.", label: "Verify you teach", href: "/verify" },
-      review: { Icon: Clock, note: "Your verification is in review. A person will check it within 2 business days, and then you can share.", label: "See verification status", href: "/verify?state=review" },
-      renewal: { Icon: RefreshCw, note: "Your verification is due for renewal. Re-check your page to share materials.", label: "Re-check your page", href: "/verify?state=expired" },
+      member: { Icon: Shield, note: "Verify you teach first. Most instructors are verified in a few seconds.", label: "Verify you teach", href: verifyHref("/contribute") },
+      review: { Icon: Clock, note: "Your verification is in review. A person will check it within 2 business days, and then you can share.", label: "See verification status", href: verifyHref("/contribute") },
+      renewal: { Icon: RefreshCw, note: "Your verification is due for renewal. Re-check your page to share materials.", label: "Re-check your page", href: verifyHref("/contribute") },
     }[demo.auth];
     return (
       <div className={styles.page}>
@@ -482,8 +350,11 @@ export function ContributeView() {
   }
 
   // ---------- Submitted ----------
-  if (outcome) {
-    const flagged = s.uploads.some((f) => f.status === "flagged");
+  const done = sentId ? cat.pending(sentId) : undefined;
+  if (done) {
+    const flagged = done.files.some((f) => f.flag);
+    const update = (done.version || 1) > 1;
+    const names = done.people.map((p) => p.name);
     return (
       <div className={styles.page}>
         <div className={styles.narrowCenter}>
@@ -491,32 +362,36 @@ export function ContributeView() {
           <Badge tone="info" icon={<Clock size={16} aria-hidden />} className={styles.stateBadge}>
             In review
           </Badge>
-          <h1 className={styles.h1Result}>Thanks. Your materials are in review.</h1>
+          <h1 className={styles.h1Result}>{update ? "Thanks. Your update is in review." : "Thanks. Your materials are in review."}</h1>
           <p role="status" className={styles.lead}>
-            This is your first contribution, so a person on our team will check it within 2 business days.
+            {update
+              ? "A person on our team will check it within 2 business days. The version that's published now stays up until then."
+              : firstTime
+                ? "This is your first contribution, so a person on our team will check it within 2 business days."
+                : "A person on our team will check it within 2 business days."}
           </p>
           <div className={styles.summaryCard}>
-            <MaterialCover id="TME-0171" placeholder={placeholder} className={styles.summaryCover} sizes="96px" />
+            <MaterialCover id={done.r.id} placeholder={done.r.placeholder} className={styles.summaryCover} sizes="96px" />
             <div className={styles.summaryCardText}>
               <span className={styles.kicker}>
-                {s.type} · {discLabel}
+                {done.r.type} · {done.r.discipline}
               </span>
-              <span className={styles.summaryCardTitle}>{s.title.trim() || "Your title"}</span>
-              <span className={styles.summaryCardAuthors}>{authorNames}</span>
+              <span className={styles.summaryCardTitle}>{done.r.title}</span>
+              <span className={styles.summaryCardAuthors}>{names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]}</span>
             </div>
           </div>
           <h2 className={styles.h2small}>What happens next</h2>
           <ol className={styles.nextList}>
             <li>{flagged ? "We check the files and details, including the flagged file." : "We check the files and details."}</li>
             <li>We email you at {me.email} when it&apos;s published, or if something needs a change.</li>
-            <li>Once it&apos;s published, it appears in Browse and on your author page, ready to cite.</li>
+            <li>{update ? "Once it's published, the new version replaces the old one, with the same link and course count." : "Once it's published, it appears in Browse and on your author page, ready to cite."}</li>
           </ol>
           <div className={styles.resultActions}>
-            <ButtonLink href={resourceHref("TME-0171", { own: true })} size="lg">
+            <ButtonLink href={resourceHref(done.r.id)} size="lg">
               <Eye size={17} aria-hidden />
               View your resource page
             </ButtonLink>
-            <ButtonLink href="/account#resources" variant="secondary" size="lg">
+            <ButtonLink href="/account#acc-resources" variant="secondary" size="lg">
               <LibraryBig size={17} aria-hidden />
               Go to My resources
             </ButtonLink>
@@ -526,25 +401,61 @@ export function ContributeView() {
     );
   }
 
+  // A draft is only in this browser, so the form waits for it instead of showing empty first.
+  if (want && loaded !== want) return <div style={{ minHeight: "60vh" }} />;
+
+  /** A new material left unfinished, offered on an empty form. */
+  const waiting = !id && s.phase === "empty" ? Object.keys(mine).filter((x) => mine[x].form && !mine[x].gone && !mine[x].sent).sort((a, b) => (mine[b].savedAt || 0) - (mine[a].savedAt || 0))[0] : undefined;
+
   const ai = s.ai;
   const anyAi = Object.values(ai).some(Boolean);
-  const live = s.uploads.filter((f) => f.final !== "rejected");
+  const accepted = s.uploads.filter((f) => f.final !== "rejected");
   const found = s.authors.filter((x) => x.found).map((x) => x.name);
   const wide = s.n === 2;
 
   return (
     <div className={styles.page}>
-      <div className={wide ? styles.wide : styles.narrow}>
+      <div className={styles.form}>
         <div className={styles.titleRow}>
           <h1 className={`${styles.h1} ${styles.titleH1}`}>
             <Illustration name="contribute" className={styles.titleArt} eager />
-            Share your materials
+            {live ? "Edit your material" : current ? "Edit your submission" : "Share your materials"}
           </h1>
-          <span className={styles.saved}>
-            <Check size={16} aria-hidden />
-            Draft saved at 10:42 AM
-          </span>
+          {savedAt ? (
+            <span className={styles.saved}>
+              <Check size={16} aria-hidden />
+              Draft saved {savedAgo(savedAt) === "today" ? "at " + new Date(savedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : savedAgo(savedAt)}
+            </span>
+          ) : null}
         </div>
+
+        {live ? (
+          <p className={styles.formNote}>
+            <Info size={18} aria-hidden />
+            <span>
+              {returned ? (
+                <>
+                  <strong>{returned.kind === "changes" ? "We asked for a change to your update." : "We didn't publish your update."}</strong> {returned.message}{" "}
+                </>
+              ) : null}
+              This one is published. When you send your changes, a person checks them, and the version that&apos;s up now stays until they&apos;re approved.
+            </span>
+          </p>
+        ) : returned ? (
+          <p className={styles.formNote}>
+            <Info size={18} aria-hidden />
+            <span>
+              <strong>{returned.kind === "changes" ? "We asked for a change." : "We didn't publish this."}</strong> {returned.message}
+            </span>
+          </p>
+        ) : waiting ? (
+          <p className={styles.formNote}>
+            <Info size={18} aria-hidden />
+            <span>
+              You have a draft, <Link href={"/contribute?edit=" + waiting.slice(4)}>{mine[waiting].title || "Untitled"}</Link>, last saved {savedAgo(mine[waiting].savedAt || 0)}.
+            </span>
+          </p>
+        ) : null}
 
         {/* Stepper */}
         <nav aria-label="Steps" className={styles.stepper}>
@@ -576,7 +487,7 @@ export function ContributeView() {
           </ol>
         </nav>
 
-        <div className={wide ? styles.basicsGrid : undefined}>
+        <div className={wide ? styles.basicsGrid : styles.oneCol}>
           <div className={styles.stepBody}>
             {/* ---------- Step 1: Files ---------- */}
             {s.n === 1 ? (
@@ -652,7 +563,7 @@ export function ContributeView() {
                       <FileText size={18} aria-hidden />
                       <span>
                         <span className={styles.sampleTitle}>Prototype only: use the sample files</span>
-                        <span className={styles.sampleSub}>Stands in for dropping the Generative AI case files.</span>
+                        <span className={styles.sampleSub}>Stands in for dropping the files of a case about AI-written audit memos.</span>
                       </span>
                     </button>
                   </>
@@ -707,7 +618,7 @@ export function ContributeView() {
                         <Check size={16} aria-hidden className={styles.draftOk} />
                         <span>
                           <strong>Files</strong>
-                          Roles and who can download, for {live.length} {live.length === 1 ? "file" : "files"}
+                          Roles and who can download, for {accepted.length} {accepted.length === 1 ? "file" : "files"}
                         </span>
                       </li>
                       {ai.level === "check" ? (
@@ -799,7 +710,7 @@ export function ContributeView() {
                                     if (role === "none") return;
                                     updFile(f.id, { role, aiRole: false, icon: iconFor(role, f.name), anyone: GATED.includes(role) ? false : f.anyone });
                                   }}
-                                  options={[...(f.role ? [] : [{ value: "none", label: "Choose a role" }]), ...ROLES.map((r) => ({ value: r, label: r }))]}
+                                  options={[...(f.role ? [] : [{ value: "none", label: "Choose a role" }]), ...(f.role && !ROLES.includes(f.role) ? [{ value: f.role, label: f.role }] : []), ...ROLES.map((r) => ({ value: r, label: r }))]}
                                 />
                               </div>
                               <RadioCards
@@ -866,7 +777,7 @@ export function ContributeView() {
                         <SourceNote>From the title page of {caseName}</SourceNote>
                         <div className={styles.alts}>
                           <span className={styles.altsLabel}>Other ideas:</span>
-                          {["AI in the Close: Reviewing a Controller's Prompt Log", "Halverson Supply and the AI-Assisted Close"].map((t) => (
+                          {["Who Signs the Memo? Reviewing AI-Drafted Audit Work", "Linden & Cole and the AI-Assisted Audit"].map((t) => (
                             <button key={t} type="button" className={styles.alt} onClick={() => upd({ title: t })}>
                               {t}
                             </button>
@@ -938,7 +849,7 @@ export function ContributeView() {
                       />
                       {ai.level === "check" ? (
                         <div className={styles.checkThis}>
-                          <p>Your teaching note mentions both MBA and graduate electives.</p>
+                          <p>Your teaching note mentions both graduate audit classes and MBA electives.</p>
                           <button type="button" className={styles.linkBtn} onClick={() => upd((st) => unAi("level")(st))}>
                             <Check size={16} aria-hidden />
                             Keep {s.level}
@@ -1009,12 +920,12 @@ export function ContributeView() {
                           className={styles.tagInput}
                           placeholder={ph}
                           value={s[draftKey]}
-                          onChange={(e) => upd({ [draftKey]: e.target.value } as Partial<State>)}
+                          onChange={(e) => upd({ [draftKey]: e.target.value } as Partial<FormState>)}
                           onKeyDown={(e) => {
                             if (e.key !== "Enter") return;
                             e.preventDefault();
                             const v = s[draftKey].trim();
-                            if (v) upd((st) => ({ [key]: st[key].concat([v]), [draftKey]: "", ai: { ...st.ai, [key]: false } }) as Partial<State>);
+                            if (v) upd((st) => ({ [key]: st[key].concat([v]), [draftKey]: "", ai: { ...st.ai, [key]: false } }) as Partial<FormState>);
                           }}
                         />
                       </div>
@@ -1098,7 +1009,7 @@ export function ContributeView() {
                                 <span className={styles.authorDetail}>{[a.title, a.inst].filter(Boolean).join(", ")}</span>
                                 {a.found ? (
                                   <Badge tone="info" icon={<Sparkles size={12} aria-hidden />} className={styles.foundTag}>
-                                    Found in {caseName}
+                                    Found in your files
                                   </Badge>
                                 ) : null}
                                 {a.member ? (
@@ -1286,7 +1197,7 @@ export function ContributeView() {
                       </button>
                     </div>
                     <div className={styles.reviewBasics}>
-                      <MaterialCover id="TME-0171" placeholder={placeholder} className={styles.reviewCover} sizes="160px" />
+                      <MaterialCover id={id || NEW_IDS[0]} placeholder={placeholder} className={styles.reviewCover} sizes="160px" />
                       <div>
                         <span className={styles.kicker}>
                           {s.type} · {discLabel}
@@ -1414,7 +1325,7 @@ export function ContributeView() {
               ) : (
                 <Button size="lg" onClick={next}>
                   <Send size={17} aria-hidden />
-                  Submit for review
+                  {live ? "Send update for review" : "Submit for review"}
                 </Button>
               )}
             </div>
@@ -1424,7 +1335,7 @@ export function ContributeView() {
             <aside aria-label="Cover preview" className={styles.coverAside}>
               <h2 className={styles.coverTitle}>Cover preview</h2>
               <div className={styles.coverCard}>
-                <MaterialCover id="TME-0171" placeholder={placeholder} className={styles.coverArt} sizes="360px" />
+                <MaterialCover id={id || NEW_IDS[0]} placeholder={placeholder} className={styles.coverArt} sizes="360px" />
                 <div className={styles.coverText}>
                   <span className={styles.kicker}>
                     {s.type} · {discLabel}
@@ -1432,11 +1343,17 @@ export function ContributeView() {
                   <span className={styles.coverName}>{s.title.trim() || "Your title"}</span>
                 </div>
               </div>
-              <p className={styles.coverNote}>Your material gets its own watercolor cover when it&apos;s published. Until then, it shows a placeholder in the same style.</p>
-              <Button variant="secondary" onClick={() => upd((st) => ({ coverN: st.coverN + 1 }))}>
-                <Shuffle size={16} aria-hidden />
-                Shuffle placeholder
-              </Button>
+              {s.coverN === OWN_COVER ? (
+                <p className={styles.coverNote}>This is the cover on its page. It stays the same when you send an update.</p>
+              ) : (
+                <>
+                  <p className={styles.coverNote}>Your material gets its own watercolor cover when it&apos;s published. Until then, it shows a placeholder in the same style.</p>
+                  <Button variant="secondary" onClick={() => upd((st) => ({ coverN: (st.coverN + 1) % PLACEHOLDER_COVERS.length }))}>
+                    <Shuffle size={16} aria-hidden />
+                    Shuffle placeholder
+                  </Button>
+                </>
+              )}
             </aside>
           ) : null}
         </div>

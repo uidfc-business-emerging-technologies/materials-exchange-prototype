@@ -65,6 +65,11 @@
   outline: none;
 }
 
+.heroInput::placeholder {
+  text-overflow: ellipsis;
+  color: var(--text-4);
+}
+
 .heroInput:focus-visible {
   box-shadow: none;
 }
@@ -79,13 +84,13 @@
   border-radius: var(--radius);
   border: 0;
   background: var(--orange);
-  color: #fff;
+  color: var(--ink-strong);
   font-size: 18px;
   font-weight: 700;
 }
 
 .heroButton:hover {
-  background: var(--orange-dark);
+  background: #ff7a2e;
 }
 
 .tries {
@@ -152,7 +157,7 @@
   padding: clamp(40px, 5vw, 64px) var(--gutter) 0;
 }
 
-/* More room between New this month and Browse by discipline. */
+/* More room between New and featured and Browse by discipline. */
 .discSection {
   padding-top: clamp(72px, 9vw, 128px);
 }
@@ -684,8 +689,18 @@
 
 /* On a phone the button keeps only its icon, so the field has room; "Search" stays its name. */
 @media (max-width: 480px) {
+  .heroPanel {
+    padding-right: 0;
+  }
+
   .heroSearch {
     gap: 4px;
+  }
+
+  .heroInput {
+    padding: 0 4px 0 8px;
+    font-size: 16px;
+    letter-spacing: -0.01em;
   }
 
   .heroButton {

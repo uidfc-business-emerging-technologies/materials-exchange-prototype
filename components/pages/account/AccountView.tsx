@@ -4,30 +4,37 @@ import { ArrowRight, BadgeCheck, Bell, BellRing, Check, GraduationCap, Plus, Ref
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { authorHref, byId, resourceHref, type DisciplineKey } from "@/lib/data";
-import { useDemo, type Auth } from "@/lib/demo";
+import { useCatalog, type MaterialPatch, type MyMaterial } from "@/lib/catalog";
+import { authorHref, disciplines, resourceHref, SAMPLE_DRAFT, type Resource } from "@/lib/data";
+import { useDemo, type Auth, type Profile } from "@/lib/demo";
 import { Badge, StatusBadge, verificationMeta, type ResourceStatus } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/controls";
-import { infoToast, toast } from "@/components/ui/overlays";
+import { ErrorSummary, errorFor, type FormError } from "@/components/ui/ErrorSummary";
+import { toast } from "@/components/ui/overlays";
 import { Illustration } from "@/components/site/Illustration";
 import { CategoryLine } from "@/components/site/CategoryLinks";
 import { MaterialCover } from "@/components/site/MaterialCover";
 import { signInHref } from "@/components/site/SiteHeader";
+import { savedAgo, type FormState } from "@/components/pages/contribute/form";
 import styles from "./Account.module.css";
 
-interface Mine {
+interface Row {
   id: string;
-  d: DisciplineKey;
-  type: string;
-  discipline: string;
-  title: string;
+  r: Pick<Resource, "d" | "type" | "discipline" | "title" | "placeholder">;
   status: ResourceStatus;
   note: string;
-  /** The placeholder cover the contributor picked, for a submission without its own cover yet. */
-  placeholder?: string;
-  actions: { label: string; href?: string; onClick?: () => void }[];
+  /** For the thumbnail: where View goes. */
+  view?: string;
+  actions: { label: string; href?: string; onClick?: () => void; quiet?: boolean }[];
 }
+
+/** Priya's materials from the start, apart from any this browser adds. */
+const MY_IDS = [SAMPLE_DRAFT, "TME-0172", "TME-0127", "TME-0066"];
+/** What Status says about ones that were sent before the demo started. */
+const SENT_ON: Record<string, string> = { "TME-0172": "October 15" };
+
+const PAGE_URL = "https://www.riverbend.edu/accountancy/faculty/priya-raman";
 
 const BASE_REPORTS = [
   { rid: "TME-0142", course: "ACCY 405: Intermediate Accounting II", term: "Fall 2026" },
@@ -45,8 +52,12 @@ export function AccountView() {
   const demo = useDemo();
   const router = useRouter();
   const me = demo.me;
-  const [profile, setProfile] = useState({ name: me.name, title: me.title, inst: me.inst, page: "https://www.riverbend.edu/accountancy/faculty/priya-raman" });
+  const cat = useCatalog();
+  const stored = demo.get<Profile | null>("profile", null);
+  const [edits, setEdits] = useState<Partial<Profile>>({});
+  const profile: Profile = { name: me.name, title: me.title, inst: me.inst, page: PAGE_URL, ...stored, ...edits };
   const [savedMsg, setSavedMsg] = useState(false);
+  const [tried, setTried] = useState(false);
 
   useEffect(() => {
     if (demo.auth === "out") router.replace(signInHref("/account"));
@@ -58,28 +69,91 @@ export function AccountView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [demo.ready]);
 
+  const problems = (): FormError[] => {
+    const out: FormError[] = [];
+    if (!profile.name.trim()) out.push({ k: "name", text: "Enter your name", target: "pf-name" });
+    if (!profile.inst.trim()) out.push({ k: "inst", text: "Enter your institution", target: "pf-inst" });
+    if (profile.page.trim() && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(profile.page.trim())) out.push({ k: "page", text: "Enter a full link that starts with https://", target: "pf-page" });
+    return out;
+  };
+  const errors = tried ? problems() : [];
+  const saveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (problems().length) {
+      setTried(true);
+      return;
+    }
+    demo.set({ profile: { name: profile.name.trim(), title: profile.title.trim(), inst: profile.inst.trim(), page: profile.page.trim() } satisfies Profile });
+    setEdits({});
+    setTried(false);
+    setSavedMsg(true);
+  };
+
   const fresh = demo.get<boolean>("fresh", false);
   const saved = demo.get<Record<string, boolean>>("saved", {});
   const follow = demo.get<Record<string, boolean>>("follow", {});
-  const savedIds = Object.keys({ ...saved, ...follow });
+  const savedIds = Object.keys({ ...saved, ...follow }).filter((id) => cat.get(id)?.status === "published");
   const removedReports = demo.get<string[]>("removedReports", []);
   const extraReports = demo.get<{ rid: string; course: string; term: string }[]>("courseReports", []);
   const reports = (fresh ? [] : BASE_REPORTS).concat(extraReports).filter((r) => !removedReports.includes(r.rid + r.course));
-  const submitted = demo.get<{ detail?: { title: string; type: string; discipline: string; d: DisciplineKey; placeholder?: string } } | null>("submitted", null);
 
-  const mine: Mine[] = [
-    ...(submitted?.detail
-      ? [{ id: "TME-0171", d: submitted.detail.d, type: submitted.detail.type, discipline: submitted.detail.discipline, title: submitted.detail.title, placeholder: submitted.detail.placeholder, status: "In review" as const, note: "Submitted today. A person will check it within 2 business days.", actions: [{ label: "View", href: resourceHref("TME-0171", { own: true }) }] }]
-      : []),
-    ...(fresh
-      ? []
-      : ([
-          { id: "TME-0174", d: "audit", type: "Data exercise", discipline: "Audit", title: "Analytical Procedures on Payroll Data", status: "Draft", note: "Last edited October 12", actions: [{ label: "Continue editing", href: "/contribute" }] },
-          { id: "TME-0172", d: "audit", type: "Data exercise", discipline: "Audit and analytics", title: "Sampling Vendor Payments in Python", status: "In review", note: "Submitted October 15. A person will check it within 2 business days.", actions: [{ label: "View", onClick: () => infoToast("Opens the in-review page, like the author view of a resource.") }] },
-          { id: "TME-0127", d: "audit", type: "Data exercise", discipline: "Audit and analytics", title: "Testing Journal Entries with Python", status: "Published", note: "268 downloads · Used in 5 courses", actions: [{ label: "View", href: resourceHref("TME-0127") }, { label: "Edit", href: "/contribute" }] },
-          { id: "TME-0066", d: "audit", type: "Teaching module", discipline: "Audit", title: "Fraud Triangle Mini-Cases", status: "Unpublished", note: "Unpublished August 2026. Hidden from search; old links show a notice.", actions: [{ label: "What visitors see", href: "/r/0066" }, { label: "Publish again", onClick: () => toast("Published again. It shows in Browse within a minute.") }] },
-        ] as Mine[])),
-  ];
+  const store = demo.get<Record<string, MyMaterial>>("mine", {});
+  const editHref = (id: string) => "/contribute?edit=" + id.slice(4);
+  const deleteDraft = (id: string) => {
+    demo.set((data) => {
+      const all = (data.mine || {}) as Record<string, MyMaterial>;
+      const { form: _form, savedAt: _savedAt, title: _title, ...rest } = all[id] || {};
+      return { mine: { ...all, [id]: { ...rest, gone: !rest.sent } } };
+    });
+    toast("Draft deleted.");
+  };
+  const publishAgain = (id: string) => {
+    demo.set((data) => {
+      const all = (data["edits-mats"] || {}) as Record<string, MaterialPatch>;
+      return { "edits-mats": { ...all, [id]: { ...all[id], status: "published" } } };
+    });
+    toast("Published again. It's back in Browse and on your author page.");
+  };
+
+  const rowFor = (id: string): Row | null => {
+    const m = store[id];
+    const e = cat.get(id);
+    const draft = m?.form as FormState | undefined;
+    // A draft that hasn't been sent.
+    if (!e) {
+      if (m?.gone || !(draft || id === SAMPLE_DRAFT)) return null;
+      const r = { d: draft?.discs[0] || (draft ? "other" : "audit"), type: draft?.type || "Data exercise", discipline: draft ? draft.discs.map((d) => disciplines.find((x) => x.d === d)?.label).filter(Boolean).join(", ") : "Audit", title: draft ? draft.title.trim() || "Untitled" : "Analytical Procedures on Payroll Data" } as const;
+      return { id, r, status: "Draft", note: draft ? "Last edited " + savedAgo(m?.savedAt || 0) : "Last edited October 12", actions: [{ label: "Continue editing", href: editHref(id) }, { label: "Delete", onClick: () => deleteDraft(id), quiet: true }] };
+    }
+    const view = resourceHref(id);
+    const back = cat.pending(id)?.returned;
+    const unsent = draft ? "Your latest changes aren't sent yet." : "";
+    const edit = { label: draft ? "Continue editing" : back?.kind === "changes" ? "Update" : "Edit", href: editHref(id) };
+    if (e.status === "published") {
+      const d = cat.detail(id);
+      const counts = d?.downloads ? `${d.downloads.toLocaleString("en-US")} downloads · Used in ${d.courses} ${d.courses === 1 ? "course" : "courses"}` : "Published today";
+      const update = cat.updating(id) === "waiting" ? "Your update is in review." : back?.kind === "changes" ? "We asked for a change to your update. " + back.message : back?.kind === "declined" ? "We didn't publish your update. " + back.message : "";
+      return { id, r: e.r, status: "Published", note: [counts, unsent || update].filter(Boolean).join(" · "), view, actions: [{ label: "View", href: view }, edit] };
+    }
+    if (e.status === "unpublished")
+      return { id, r: e.r, status: "Unpublished", note: (id === "TME-0066" ? "Unpublished August 2026. " : "") + "Hidden from search; old links show a notice.", view, actions: [{ label: "What visitors see", href: view }, { label: "Publish again", onClick: () => publishAgain(id) }] };
+    if (e.status === "declined") return { id, r: e.r, status: "Declined", note: back?.message || "We didn't publish this submission.", view, actions: [{ label: "View", href: view }, edit] };
+    const on = m?.sent ? "today" : SENT_ON[id];
+    return {
+      id,
+      r: e.r,
+      status: back?.kind === "changes" ? "Changes requested" : "In review",
+      note: unsent || (back?.kind === "changes" ? back.message : `Submitted ${on}. A person will check it within 2 business days.`),
+      view,
+      actions: [{ label: "View", href: view }, edit],
+    };
+  };
+  // The newest work first, then the ones from before.
+  const myIds = Object.keys(store)
+    .filter((id) => !MY_IDS.includes(id))
+    .sort((a, b) => b.localeCompare(a))
+    .concat(fresh ? [] : MY_IDS);
+  const mine = demo.ready ? myIds.map(rowFor).filter((x) => !!x) : [];
 
   const scrollTo = (id: string) => (e: React.MouseEvent) => {
     e.preventDefault();
@@ -91,6 +165,7 @@ export function AccountView() {
   };
 
   const verified = demo.auth === "verified";
+  const check = demo.get<{ url: string } | null>("check", null);
   const vMeta = demo.auth !== "out" ? verificationMeta(demo.auth) : null;
   const sections: [string, string, string][] = [
     ["Profile", "", "acc-profile"],
@@ -127,7 +202,9 @@ export function AccountView() {
                 <ArrowRight size={16} aria-hidden />
               </Link>
             </div>
-            <p className={styles.sub}>Your name, title, and institution appear on your author page and in citations.</p>
+            <p className={styles.sub}>Your name, title, and institution appear on your author page. Materials you&apos;ve already published keep the ones they were published with, so citations don&apos;t change.</p>
+            <ErrorSummary errors={errors} />
+            <form noValidate onSubmit={saveProfile}>
             <div className={styles.profileGrid}>
               {(
                 [
@@ -141,10 +218,13 @@ export function AccountView() {
                   key={k}
                   id={"pf-" + k}
                   label={label}
+                  optional={k === "title" || k === "page"}
+                  className={k === "page" ? styles.wideField : undefined}
                   value={profile[k]}
+                  error={errorFor(errors, k)}
                   onValueChange={(v) => {
                     setSavedMsg(false);
-                    setProfile((p) => ({ ...p, [k]: v }));
+                    setEdits((p) => ({ ...p, [k]: v }));
                   }}
                 />
               ))}
@@ -159,9 +239,10 @@ export function AccountView() {
                   Saved
                 </span>
               ) : (
-                <Button onClick={() => setSavedMsg(true)}>Save changes</Button>
+                <Button type="submit">Save changes</Button>
               )}
             </div>
+            </form>
           </section>
 
           <section id="acc-verify" tabIndex={-1} aria-labelledby="ver-h" className={styles.section}>
@@ -177,11 +258,11 @@ export function AccountView() {
                     </Badge>
                     <dl className={styles.verDl}>
                       <dt>Expires</dt>
-                      <dd>October 17, 2027</dd>
+                      <dd>{check ? "October 23, 2027" : "October 17, 2027"}</dd>
                       <dt>Checked with</dt>
-                      <dd>riverbend.edu/accountancy/faculty/priya-raman</dd>
+                      <dd>{(check?.url || PAGE_URL).replace(/^https?:\/\/(www\.)?/, "")}</dd>
                       <dt>Verified on</dt>
-                      <dd>October 17, 2026</dd>
+                      <dd>{check ? "October 23, 2026" : "October 17, 2026"}</dd>
                     </dl>
                   </div>
                   <ButtonLink href="/verify?state=expired" variant="secondary">
@@ -214,13 +295,14 @@ export function AccountView() {
             {savedIds.length === 0 ? <p className={styles.empty}>Nothing saved yet. Use Save on any resource page.</p> : null}
             <ul className={styles.list}>
               {savedIds.map((id) => {
-                const r = byId(id);
-                if (!r) return null;
+                const e = cat.get(id);
+                if (e?.status !== "published") return null;
+                const r = e.r;
                 const f = !!follow[id];
                 return (
                   <li key={id} className={styles.row}>
                     <Link href={resourceHref(id)} className={styles.thumbLink} tabIndex={-1} aria-hidden="true">
-                      <MaterialCover id={r.id} className={styles.thumb} sizes="72px" />
+                      <MaterialCover id={r.id} placeholder={r.placeholder} className={styles.thumb} sizes="72px" />
                     </Link>
                     <div className={styles.rowText}>
                       <span className={styles.kicker}>
@@ -282,8 +364,8 @@ export function AccountView() {
               <ul className={styles.list}>
                 {mine.map((m) => {
                   // A material with a page to view links its thumbnail there, like the View button.
-                  const viewHref = m.actions.find((a) => a.label === "View")?.href;
-                  const thumb = <MaterialCover id={m.id} placeholder={m.placeholder} className={styles.thumb} sizes="72px" />;
+                  const viewHref = m.view;
+                  const thumb = <MaterialCover id={m.id} placeholder={m.r.placeholder} className={styles.thumb} sizes="72px" />;
                   return (
                   <li key={m.id} className={styles.row}>
                     {viewHref ? (
@@ -295,9 +377,15 @@ export function AccountView() {
                     )}
                     <div className={styles.rowText}>
                       <span className={styles.kicker}>
-                        <CategoryLine type={m.type} discipline={m.discipline} d={m.d} className={styles.kickerLink} />
+                        <CategoryLine type={m.r.type} discipline={m.r.discipline} d={m.r.d} className={styles.kickerLink} />
                       </span>
-                      <span className={styles.rowTitleStatic}>{m.title}</span>
+                      {viewHref ? (
+                        <Link href={viewHref} className={styles.rowTitle}>
+                          {m.r.title}
+                        </Link>
+                      ) : (
+                        <span className={styles.rowTitleStatic}>{m.r.title}</span>
+                      )}
                       <span className={styles.statusLine}>
                         <StatusBadge status={m.status} />
                         <span className={styles.rowNote}>{m.note}</span>
@@ -306,11 +394,12 @@ export function AccountView() {
                     <div className={styles.rowActions}>
                       {m.actions.map((a) =>
                         a.href ? (
-                          <ButtonLink key={a.label} href={a.href} variant="secondary">
+                          <ButtonLink key={a.label} href={a.href} variant="secondary" aria-label={`${a.label}: ${m.r.title}`}>
                             {a.label}
                           </ButtonLink>
                         ) : (
-                          <Button key={a.label} variant="secondary" onClick={a.onClick}>
+                          <Button key={a.label} variant={a.quiet ? "quiet" : "secondary"} onClick={a.onClick} aria-label={`${a.label}: ${m.r.title}`}>
+                            {a.quiet ? <Trash2 size={15} aria-hidden /> : null}
                             {a.label}
                           </Button>
                         ),
@@ -341,7 +430,7 @@ export function AccountView() {
             {reports.length ? (
               <ul className={styles.list}>
                 {reports.map((r) => {
-                  const res = byId(r.rid);
+                  const res = cat.get(r.rid)?.r;
                   return (
                     <li key={r.rid + r.course} className={styles.reportRow}>
                       <div className={styles.rowText}>

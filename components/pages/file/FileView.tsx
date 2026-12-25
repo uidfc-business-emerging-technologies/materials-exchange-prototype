@@ -3,22 +3,35 @@
 import { ArrowLeft, CircleCheck, Download, LoaderCircle, Lock } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { detailFor, resourceHref } from "@/lib/data";
+import { useCatalog, type CatalogEntry } from "@/lib/catalog";
+import { resourceHref, type ResourceDetail } from "@/lib/data";
 import { useDemo, type Auth } from "@/lib/demo";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { DataIcon } from "@/components/ui/DataIcon";
 import { toast } from "@/components/ui/overlays";
 import { SplitArt } from "@/components/site/SplitArt";
 import { signInHref, verifyHref } from "@/components/site/SiteHeader";
+import { NotFoundView } from "@/components/pages/notfound/NotFoundView";
 import split from "@/components/site/SplitPage.module.css";
 import styles from "./File.module.css";
 
 /** A file reached by a direct link: it downloads, explains the lock, or says it is gone. */
 export function FileView({ id, fileName }: { id: string; fileName: string }) {
   const demo = useDemo();
-  const res = detailFor(id);
+  const cat = useCatalog();
+  const entry = cat.get(id);
+  const res = cat.detail(id);
+  if (!entry || !res) return demo.ready ? <NotFoundView /> : <div style={{ minHeight: "60vh" }} />;
+  const isAuthor = demo.auth !== "out" && entry.people.some((p) => p.name === demo.me.name);
+  if (entry.status === "unpublished") return <NotFoundView kind="unpublished" entry={entry} />;
+  if (entry.status !== "published" && !isAuthor && !demo.get("admin", false)) return <NotFoundView kind="review" entry={entry} />;
+  return <FilePage res={res} entry={entry} isAuthor={isAuthor} fileName={fileName} />;
+}
+
+function FilePage({ res, entry, isAuthor, fileName }: { res: ResourceDetail; entry: CatalogEntry; isAuthor: boolean; fileName: string }) {
+  const demo = useDemo();
   const f = res.files.find((x) => x.name === fileName);
-  const locked = !!f && f.gated && demo.auth !== "verified";
+  const locked = !!f && f.gated && demo.auth !== "verified" && !isAuthor && entry.status === "published";
   const ready = !!f && !locked;
   const back = resourceHref(res.id);
   const short = res.title.split(":")[0];

@@ -4,7 +4,8 @@ import { ArrowRight, Search, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { disciplines, filterDefs, filterHref, resources } from "@/lib/data";
+import { useCatalog } from "@/lib/catalog";
+import { disciplines, filterHref } from "@/lib/data";
 import { useDemo, useMotionPaused } from "@/lib/demo";
 import { CURL_PALETTE, NEUTRAL_PALETTE } from "@/lib/pattern";
 import { DividedGrid } from "@/components/site/DividedGrid";
@@ -15,11 +16,6 @@ import { ResourceCard } from "@/components/site/ResourceCard";
 import styles from "./Home.module.css";
 
 const TRIES = ["revenue recognition", "audit analytics", "Power BI"];
-const STATS = [
-  { n: "128", label: "resources", art: "stat-resources" },
-  { n: "41", label: "contributing institutions", art: "stat-institutions" },
-  { n: "1,960", label: "verified instructors", art: "stat-instructors" },
-] as const;
 /**
  * Photo cutouts that rain down the hero pattern, one lane each from left to right, so neighbors
  * differ in subject and color. A number scales a cutout that looks too big or small at its depth.
@@ -61,11 +57,18 @@ const searchHref = (q: string) => "/browse" + (q ? "?q=" + encodeURIComponent(q)
 
 export function HomeView() {
   const router = useRouter();
-  const { auth } = useDemo();
+  const demo = useDemo();
+  const { auth } = demo;
+  const cat = useCatalog();
   const { paused } = useMotionPaused();
   const [q, setQ] = useState("");
-  const fresh = resources.slice().sort((a, b) => b.added - a.added).slice(0, 3);
-  const counts = Object.fromEntries(filterDefs[0].options.map((o) => [o.label, o.count]));
+  const added = Object.values(demo.get<Record<string, { courses?: number }>>("usage", {})).reduce((n, u) => n + (u.courses || 0), 0);
+  // Counted from the materials themselves, so they always agree with Browse.
+  const stats = [
+    { n: cat.published.length, label: "resources", art: "stat-resources" },
+    { n: cat.institutions.size, label: "contributing institutions", art: "stat-institutions" },
+    { n: cat.published.reduce((n, r) => n + r.used, added), label: "courses taught with them", art: "stat-instructors" },
+  ] as const;
 
   return (
     <>
@@ -107,11 +110,11 @@ export function HomeView() {
       </section>
 
       <section aria-label="The exchange in numbers" className={styles.stats}>
-        {STATS.map((s) => (
+        {stats.map((s) => (
           <div key={s.label} className={styles.stat}>
             <Illustration name={s.art} className={styles.statArt} />
             <span className={styles.statText}>
-              <span className={styles.statN}>{s.n}</span>
+              <span className={styles.statN}>{s.n.toLocaleString("en-US")}</span>
               <span className={styles.statLabel}>{s.label}</span>
             </span>
           </div>
@@ -121,15 +124,15 @@ export function HomeView() {
       <section aria-labelledby="new-h" className={styles.section}>
         <div className={styles.sectionHead}>
           <h2 id="new-h" className={styles.h2}>
-            Recent materials
+            New and featured
           </h2>
           <Link href="/browse?sort=newest" className={styles.seeAll}>
             See all materials
             <ArrowRight size={16} aria-hidden />
           </Link>
         </div>
-        <DividedGrid min={300} className={styles.cards}>
-          {fresh.map((r) => (
+        <DividedGrid of={4} className={styles.cards}>
+          {cat.home.slice(0, 4).map((r) => (
             <ResourceCard key={r.id} resource={r} locked={auth !== "verified"} />
           ))}
         </DividedGrid>
@@ -140,7 +143,9 @@ export function HomeView() {
           Browse by discipline
         </h2>
         <DividedGrid as="ul" min={250} className={styles.disciplines}>
-          {disciplines.map((d) => (
+          {disciplines.map((d) => {
+            const n = cat.published.filter((r) => r.d === d.d).length;
+            return (
             <li key={d.d}>
               <Link href={filterHref("disc", d.label)} className={styles.discipline}>
                 <span className={styles.discArt}>
@@ -148,11 +153,12 @@ export function HomeView() {
                 </span>
                 <span className={styles.discText}>
                   <span className={styles.discLabel}>{d.label}</span>
-                  <span className={styles.discCount}>{counts[d.label] || 0} resources</span>
+                  <span className={styles.discCount}>{n} {n === 1 ? "resource" : "resources"}</span>
                 </span>
               </Link>
             </li>
-          ))}
+            );
+          })}
         </DividedGrid>
       </section>
 

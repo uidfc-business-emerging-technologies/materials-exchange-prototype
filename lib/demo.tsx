@@ -21,11 +21,14 @@ interface DemoContextValue {
   ready: boolean;
   data: Data;
   get<T>(key: string, fallback: T): T;
-  set(patch: Data): void;
+  /** Saves what changed. Pass a function to build the change from what's stored right now. */
+  set(patch: Data | ((data: Data) => Data)): void;
   setIdentity(next: Partial<DemoIdentity>): void;
   /** Signs out and clears every demo change. */
   reset(): void;
 }
+
+const withProfile = (p: Person, saved?: Profile): Person => (saved ? { ...p, title: saved.title, inst: saved.inst, shown: saved.name } : p);
 
 const DemoContext = createContext<DemoContextValue | null>(null);
 
@@ -40,6 +43,14 @@ function readStore(): Data {
   } catch {
     return {};
   }
+}
+
+/** What someone saved in Account, Profile. */
+export interface Profile {
+  name: string;
+  title: string;
+  inst: string;
+  page: string;
 }
 
 export function DemoProvider({ initial, children }: { initial: DemoIdentity; children: React.ReactNode }) {
@@ -57,9 +68,11 @@ export function DemoProvider({ initial, children }: { initial: DemoIdentity; chi
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const set = useCallback((patch: Data) => {
+  const set = useCallback((patch: Data | ((data: Data) => Data)) => {
     setData((prev) => {
-      const next = { ...prev, ...patch };
+      // Read what's stored first, so a change made in another tab, or before this page finished loading, isn't lost.
+      const now = { ...prev, ...readStore() };
+      const next = { ...now, ...(typeof patch === "function" ? patch(now) : patch) };
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify(next));
       } catch {
@@ -95,7 +108,7 @@ export function DemoProvider({ initial, children }: { initial: DemoIdentity; chi
     () => ({
       auth: identity.auth,
       who: identity.who,
-      me: PEOPLE[identity.who] || PEOPLE.priya,
+      me: withProfile(PEOPLE[identity.who] || PEOPLE.priya, data.profile as Profile | undefined),
       ready,
       data,
       get<T>(key: string, fallback: T): T {

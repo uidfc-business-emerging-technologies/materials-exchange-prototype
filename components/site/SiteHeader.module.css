@@ -314,14 +314,6 @@
   border-top: 1px solid var(--border);
 }
 
-.mobileWho {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-}
-
 .mobileLink {
   display: flex;
   align-items: center;

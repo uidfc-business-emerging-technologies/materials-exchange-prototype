@@ -4,8 +4,9 @@ import { ArrowLeft, BadgeCheck, Check, Circle, CircleAlert, CircleCheck, CircleX
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { detailFor, resourceHref, resourceIdFromSlug } from "@/lib/data";
-import { useDemo } from "@/lib/demo";
+import { detailFor, resourceIdFromSlug } from "@/lib/data";
+import { useDemo, type Auth } from "@/lib/demo";
+import { safeReturnTo } from "@/lib/return-to";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { RadioCards, TextField } from "@/components/ui/controls";
@@ -45,21 +46,38 @@ function outcome(u: string): { st: "verified" | "review" | "declined"; reason: s
 }
 
 /** The resource the person came from, if any, read from ?returnTo=/r/0142. */
-function useReturn(params: URLSearchParams | null) {
-  const raw = params?.get("returnTo") || "";
-  const m = /\/r\/([A-Z0-9-]+)/i.exec(raw);
-  if (!m) return null;
-  const r = detailFor(resourceIdFromSlug(m[1]));
-  return { href: resourceHref(r.id), id: r.id, d: r.d, type: r.type, short: r.title.split(":")[0], gated: r.files.filter((f) => f.gated) };
+function useReturn(path: string) {
+  const m = /^\/r\/([A-Z0-9-]+)/i.exec(path);
+  const r = m && detailFor(resourceIdFromSlug(m[1]));
+  return r ? { href: path, id: r.id, d: r.d, type: r.type, short: r.title.split(":")[0], gated: r.files.filter((f) => f.gated) } : null;
 }
+
+/**
+ * Where to start: ?state= if the link asks for one (emails do), unless it's out of date, and otherwise
+ * wherever this person's verification stands.
+ */
+function startAt(auth: Auth, asked: Step | null): Step {
+  if (auth === "verified") return asked === "expired" ? "expired" : "verified";
+  if (asked && STEPS.includes(asked) && asked !== "checking") return asked;
+  return auth === "review" ? "review" : auth === "renewal" ? "expired" : "form";
+}
+
+/** When this person was last checked, and until when that counts. */
+const checkDates = (auth: Auth, again: boolean) => (auth !== "verified" ? { on: "October 17, 2025", until: "" } : again ? { on: "October 23, 2026", until: "October 23, 2027" } : { on: "October 17, 2026", until: "October 17, 2027" });
 
 export function VerifyView() {
   const params = useSearchParams();
   const router = useRouter();
   const demo = useDemo();
-  const ret = useReturn(params);
-  const initial = params?.get("state") as Step | null;
-  const [st, setSt] = useState<Step>(initial && STEPS.includes(initial) ? initial : "form");
+  const returnTo = safeReturnTo(params?.get("returnTo"));
+  const ret = useReturn(returnTo);
+  const asked = params?.get("state") as Step | null;
+  const [st, setSt] = useState<Step>(() => startAt(demo.auth, asked));
+  /** True once a check on this page has passed, for "You're verified" as news instead of a status. */
+  const [justNow, setJustNow] = useState(false);
+  const verified = demo.auth === "verified";
+  const checked = demo.get<{ url: string } | null>("check", null);
+  const dates = checkDates(demo.auth, !!checked);
   const [method, setMethod] = useState<Method>("link");
   const [url, setUrl] = useState(DEFAULT_URL);
   const [url2, setUrl2] = useState("");
@@ -77,6 +95,19 @@ export function VerifyView() {
     if (demo.auth === "out") router.replace(signInHref("/verify" + (params?.toString() ? "?" + params.toString() : "")));
   }, [demo.auth, params, router]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // The View as button can change who this is while the page is open.
+  const auth = useRef(demo.auth);
+  useEffect(() => {
+    if (auth.current === demo.auth) return;
+    auth.current = demo.auth;
+    clearTimeout(timer.current);
+    setJustNow(false);
+    setSt(startAt(demo.auth, null));
+  }, [demo.auth]);
+  const become = (next: Auth) => {
+    auth.current = next;
+    demo.setIdentity({ auth: next });
+  };
   // Move focus to the new heading when the step changes, so screen readers hear the result.
   const firstRender = useRef(true);
   useEffect(() => {
@@ -102,7 +133,12 @@ export function VerifyView() {
             tick(n + 1);
             return;
           }
-          demo.setIdentity({ auth: res.st === "verified" ? "verified" : res.st === "review" ? "review" : "member" });
+          // A check that doesn't pass never takes away a verification that still counts.
+          if (res.st === "verified") {
+            become("verified");
+            demo.set({ check: { url: target } });
+            setJustNow(true);
+          } else if (!verified) become(res.st === "review" ? "review" : demo.auth === "renewal" ? "renewal" : "member");
           if (res.reason) setReason(res.reason);
           setUrl2("");
           setSt(res.st);
@@ -122,7 +158,7 @@ export function VerifyView() {
       }
       setVia("doc");
       setError("");
-      demo.setIdentity({ auth: "review" });
+      if (!verified) become("review");
       setSt("review");
       return;
     }
@@ -142,9 +178,9 @@ export function VerifyView() {
     window.scrollTo(0, 0);
   };
 
-  const backHref = ret ? ret.href : "/browse";
-  const backLabel = ret ? "Back to " + ret.short : "Back to browse";
-  const backButton = ret ? "Back to the " + (ret.id === "TME-0142" ? "Lakeside Fitness case" : ret.type.toLowerCase()) : "Browse materials";
+  const backHref = returnTo || "/browse";
+  const backLabel = ret ? "Back to " + ret.short : returnTo ? "Back" : "Back to browse";
+  const backButton = ret ? "Back to the " + (ret.id === "TME-0142" ? "Lakeside Fitness case" : ret.type.toLowerCase()) : returnTo.startsWith("/contribute") ? "Share your materials" : returnTo ? "Continue" : "Browse materials";
   const domain = demo.me.email.split("@")[1] || "riverbend.edu";
   const h = host(sentUrl) || domain;
   const checks = ["Opened your page", "The page is on " + h, "Looking for your name and title", "Confirming that you teach"];
@@ -176,7 +212,7 @@ export function VerifyView() {
             ) : null}
             <p className={styles.eyebrow}>Instructor verification</p>
             <h1 ref={headingRef} tabIndex={-1} className={styles.h1}>
-              Verify you teach
+              {verified ? "Re-check your page" : "Verify you teach"}
             </h1>
             <p className={styles.lead}>
               Teaching notes and solutions are for instructors only, so students can&apos;t find answer keys. Paste the link to your faculty or directory page, or upload a document from your school. Most instructors with a faculty page are verified in a few seconds.
@@ -390,12 +426,12 @@ export function VerifyView() {
               You&apos;re verified
             </h1>
             <p role="status" className={styles.lead}>
-              Thanks, {demo.me.first}. Teaching notes and solutions are now unlocked for you everywhere on the exchange.
+              {justNow ? `Thanks, ${demo.me.first}. Teaching notes and solutions are now unlocked for you everywhere on the exchange.` : "Teaching notes and solutions are unlocked for you everywhere on the exchange."} Your verification counts until {dates.until}.
             </p>
             {ret ? (
               <section aria-labelledby="unl-h" className={styles.unlocked}>
                 <h2 id="unl-h" className={styles.unlockedTitle}>
-                  Now unlocked in {ret.short}
+                  {justNow ? "Now unlocked" : "Unlocked"} in {ret.short}
                 </h2>
                 {ret.gated.map((g) => (
                   <div key={g.name} className={styles.unlockedRow}>
@@ -425,7 +461,18 @@ export function VerifyView() {
                 Share your own materials
               </ButtonLink>
             </div>
-            <p className={styles.footnote}>We&apos;ll email you at {demo.me.email} before your verification is due for renewal.</p>
+            <p className={styles.footnote}>
+              We&apos;ll email you at {demo.me.email} before your verification is due for renewal.
+              {!justNow ? (
+                <>
+                  {" "}
+                  Changed schools or titles?{" "}
+                  <button type="button" className={styles.inlineLink} onClick={() => setSt("expired")}>
+                    Re-check now
+                  </button>
+                </>
+              ) : null}
+            </p>
           </>
         ) : null}
 
@@ -438,7 +485,7 @@ export function VerifyView() {
               {via === "doc" ? "A person will review your document" : "A person will check your page"}
             </h1>
             <p role="status" className={styles.lead}>
-              Thanks. A person on our team will check this within 2 business days. You can keep browsing and downloading public files while you wait.
+              Thanks. A person on our team will check this within 2 business days. {verified ? `You stay verified until ${dates.until} either way.` : "You can keep browsing and downloading public files while you wait."}
             </p>
             <dl className={styles.facts}>
               <dt>You sent</dt>
@@ -469,12 +516,12 @@ export function VerifyView() {
         {st === "declined" ? (
           <>
             <Badge tone="danger" icon={<CircleX size={16} aria-hidden />} className={styles.stateBadge}>
-              Not verified
+              {verified ? "Not confirmed" : "Not verified"}
             </Badge>
             <h1 ref={headingRef} tabIndex={-1} className={styles.h1Result}>
-              We couldn&apos;t verify you from that page
+              {verified ? "That page didn't work" : "We couldn't verify you from that page"}
             </h1>
-            <p className={styles.lead}>We couldn&apos;t confirm that you teach from that page. Try a page on your school&apos;s website that lists your name and title, or contact us.</p>
+            <p className={styles.lead}>We couldn&apos;t confirm that you teach from that page. Try a page on your school&apos;s website that lists your name and title, or contact us.{verified ? ` Nothing changed: you're still verified until ${dates.until}.` : ""}</p>
             <div role="alert" className={styles.why}>
               <CircleX size={20} aria-hidden className={styles.whyIcon} />
               <div className={styles.whyText}>
@@ -537,23 +584,31 @@ export function VerifyView() {
 
         {st === "expired" ? (
           <>
-            <Badge tone="warn" icon={<RefreshCw size={15} aria-hidden />} className={styles.stateBadge}>
-              Renewal due
-            </Badge>
+            {verified ? (
+              <Badge tone="ok" icon={<BadgeCheck size={16} aria-hidden />} className={styles.stateBadge}>
+                Verified
+              </Badge>
+            ) : (
+              <Badge tone="warn" icon={<RefreshCw size={15} aria-hidden />} className={styles.stateBadge}>
+                Renewal due
+              </Badge>
+            )}
             <h1 ref={headingRef} tabIndex={-1} className={styles.h1Result}>
-              Your verification is due for renewal
+              {verified ? "Re-check your page" : "Your verification is due for renewal"}
             </h1>
-            <p className={styles.lead}>Re-check your page to keep downloading teaching notes and solutions. It takes a few seconds.</p>
+            <p className={styles.lead}>
+              {verified ? `You're verified until ${dates.until}. Re-checking starts a new year from today, and it takes a few seconds.` : "Re-check your page to keep downloading teaching notes and solutions. It takes a few seconds."}
+            </p>
             <div className={styles.yourPage}>
               <span className={styles.yourPageLabel}>Your page</span>
               <p className={styles.yourPageUrl}>
                 <Link2 size={16} aria-hidden />
-                {DEFAULT_URL}
+                {checked?.url || DEFAULT_URL}
               </p>
-              <p className={styles.yourPageMeta}>Last checked October 2, 2025</p>
+              <p className={styles.yourPageMeta}>Last checked {dates.on}</p>
             </div>
             <div className={styles.actionsResult} style={{ marginTop: 24 }}>
-              <Button size="lg" onClick={() => start(DEFAULT_URL)}>
+              <Button size="lg" onClick={() => start(checked?.url || DEFAULT_URL)}>
                 <RefreshCw size={16} aria-hidden />
                 Re-check my page
               </Button>
@@ -563,7 +618,7 @@ export function VerifyView() {
             </div>
             <p className={styles.dataNote} style={{ marginTop: 28 }}>
               <Lock size={17} aria-hidden />
-              <span>Until you re-check, teaching notes and solutions are locked. Public files are still available.</span>
+              <span>{verified ? "If the check doesn't work, nothing changes: teaching notes and solutions stay unlocked." : "Until you re-check, teaching notes and solutions are locked. Public files are still available."}</span>
             </p>
           </>
         ) : null}

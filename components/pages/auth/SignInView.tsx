@@ -4,8 +4,11 @@ import { ArrowLeft, BadgeCheck, Check, Circle, CircleCheck, CircleX, Clock, Exte
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { detailFor, resourceHref, resourceIdFromSlug } from "@/lib/data";
+import { useCatalog } from "@/lib/catalog";
+import { resourceIdFromSlug } from "@/lib/data";
 import { useDemo } from "@/lib/demo";
+import { safeReturnTo } from "@/lib/return-to";
+import { useHeadingFocus } from "@/lib/use-heading-focus";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { RadioCards, TextField } from "@/components/ui/controls";
@@ -56,11 +59,15 @@ export function SignInView() {
   const params = useSearchParams();
   const router = useRouter();
   const demo = useDemo();
-  const returnTo = params?.get("returnTo") || "";
+  const cat = useCatalog();
+  // Only a page on this site: anyone can put any address in a link to here.
+  const returnTo = safeReturnTo(params?.get("returnTo"));
   const wantsVerify = params?.get("next") === "verify";
-  const rMatch = /\/r\/([A-Z0-9-]+)/i.exec(returnTo);
-  const returnRes = rMatch ? detailFor(resourceIdFromSlug(rMatch[1])) : null;
-  const returnTitle = returnRes ? returnRes.title.split(":")[0] : "";
+  const rMatch = /^\/r\/([A-Z0-9-]+)/i.exec(returnTo);
+  const returnRes = rMatch ? cat.get(resourceIdFromSlug(rMatch[1])) : undefined;
+  const returnTitle = returnRes?.status === "published" ? returnRes.r.title.split(":")[0] : "";
+  /** Set when a guest pressed Save or Get updates; the page finishes it once they're back. */
+  const intent = demo.get<{ key: "saved" | "follow"; id: string } | null>("intent", null);
 
   const [step, setStep] = useState<Step>("signin");
   const [email, setEmail] = useState("");
@@ -76,6 +83,7 @@ export function SignInView() {
   const [reason, setReason] = useState("");
   const [via, setVia] = useState<"link" | "doc">("link");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const col = useHeadingFocus<HTMLDivElement>(step);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const go = (s: Step) => {
@@ -173,15 +181,19 @@ export function SignInView() {
     startCheck(vurl);
   };
 
-  const backHref = returnRes ? resourceHref(returnRes.id) : "/browse";
-  const backLabel = returnTitle ? "Back to " + returnTitle : "Browse materials";
-  const returnLine = step === "create" ? "Create an account, then verify you teach to unlock the teaching note and solution for" : "Sign in, then verify you teach to unlock the teaching note and solution for";
+  const backHref = returnTo || "/browse";
+  const backLabel = returnTitle ? "Back to " + returnTitle : returnTo.startsWith("/contribute") ? "Share your materials" : returnTo ? "Continue" : "Browse materials";
+  const first = step === "create" ? "Create an account" : "Sign in";
+  const returnLine =
+    returnRes && intent?.id === returnRes.r.id && !wantsVerify
+      ? first + (intent.key === "saved" ? " to save" : " to get an email when there's a new version of")
+      : first + ", then verify you teach to unlock the teaching note and solution for";
   const checks = ["Created your account", "Opened your page", "The page is on " + (host(vurl) || "your school’s site"), "Looking for your name and title"];
 
   const returnNote =
     returnTitle && (step === "signin" || step === "create") ? (
       <p className={styles.returnNote}>
-        <Lock size={17} aria-hidden />
+        {returnLine.includes("unlock") ? <Lock size={17} aria-hidden /> : <Info size={17} aria-hidden />}
         <span>
           {returnLine} <strong>{returnTitle}</strong>.
         </span>
@@ -190,7 +202,7 @@ export function SignInView() {
 
   return (
     <div className={split.split}>
-      <div className={split.col}>
+      <div ref={col} className={split.col}>
         {step === "signin" ? (
           <>
             {returnNote}

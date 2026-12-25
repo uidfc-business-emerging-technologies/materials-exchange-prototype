@@ -3,6 +3,7 @@
 import { CircleCheck, Clock, ExternalLink, Mail } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { useHeadingFocus } from "@/lib/use-heading-focus";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/controls";
@@ -24,11 +25,13 @@ export function ResetPasswordView() {
   const [show, setShow] = useState(false);
   const [tried, setTried] = useState(false);
 
+  const col = useHeadingFocus<HTMLDivElement>(step);
+
   const check = (): FormError[] => {
     const out: FormError[] = [];
     if (step === "form") {
       if (!pw) out.push({ k: "pw", text: "Enter a new password", target: "rp-pw" });
-      else if (pw.length < 10) out.push({ k: "pw", text: "Use at least 10 characters", target: "rp-pw" });
+      else if (pw.length < 8) out.push({ k: "pw", text: "Use at least 8 characters", target: "rp-pw" });
       if (pw && !pw2) out.push({ k: "pw2", text: "Type the new password again", target: "rp-pw2" });
       else if (pw && pw2 !== pw) out.push({ k: "pw2", text: "The passwords don't match", target: "rp-pw2" });
     }
@@ -53,12 +56,12 @@ export function ResetPasswordView() {
 
   return (
     <div className={split.split}>
-      <div className={split.col}>
+      <div ref={col} className={split.col}>
         {step === "form" ? (
           <>
             <ErrorSummary errors={errors} />
             <h1 className={styles.h1}>Choose a new password</h1>
-            <p className={styles.lead}>For {email}. Use at least 10 characters.</p>
+            <p className={styles.lead}>For {email}. Use at least 8 characters.</p>
             <form onSubmit={submit("done")} noValidate className={styles.form}>
               <PasswordField id="rp-pw" label="New password" autoComplete="new-password" value={pw} onValueChange={setPw} error={errorFor(errors, "pw")} show={show} onToggle={() => setShow((v) => !v)} />
               <PasswordField id="rp-pw2" label="Type it again" autoComplete="new-password" value={pw2} onValueChange={setPw2} error={errorFor(errors, "pw2")} show={show} onToggle={() => setShow((v) => !v)} />

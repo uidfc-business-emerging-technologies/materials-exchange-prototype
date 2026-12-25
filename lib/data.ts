@@ -1,6 +1,6 @@
 // Invented sample content for the prototype. All people and most institutions are fictional.
 
-import { OVERVIEWS } from "./overviews";
+import { UNLISTED } from "./unlisted";
 
 export type DisciplineKey = "fin" | "audit" | "tax" | "ais" | "mgmt" | "data" | "emtech" | "other";
 export type IncludeKey = "dataset" | "note" | "sol";
@@ -39,6 +39,8 @@ export interface Resource {
   license: LicenseName;
   /** Recency rank; higher is newer. */
   added: number;
+  /** The placeholder cover its contributor or an admin picked, for a material without its own cover. */
+  placeholder?: string;
 }
 
 const INC: Record<IncludeKey, [string, Include["icon"], boolean]> = {
@@ -47,7 +49,8 @@ const INC: Record<IncludeKey, [string, Include["icon"], boolean]> = {
   sol: ["Solution", "key-round", true],
 };
 
-function R(o: Omit<Resource, "includes">): Resource {
+/** Adds the Includes line's labels to a material. */
+export function R(o: Omit<Resource, "includes">): Resource {
   return { ...o, includes: o.inc.map((k) => ({ key: k, label: INC[k][0], icon: INC[k][1], gated: INC[k][2] })) };
 }
 
@@ -117,16 +120,35 @@ export const resources: Resource[] = [
   R({ id: "TME-0063", d: "ais", disc: "Accounting information systems", discipline: "Accounting information systems and audit", type: "Teaching module", title: "Reading a SOC 1 Report from a Payroll Provider", summary: "Read a service auditor’s report on a payroll company, find the exceptions and the controls the client still owns, and decide what they mean for the audit.", authors: "Grace Okafor", inst: "Prairie Lakes College", level: "Upper undergraduate", time: "50 minutes", tools: [], inc: ["note", "sol"], used: 5, license: "CC BY 4.0", added: -2 }),
   R({ id: "TME-0064", d: "emtech", disc: "Emerging technology", discipline: "Emerging technology", type: "Case", title: "Tokenized Carbon Credits at Corvid Air", summary: "Decide how a regional airline should account for carbon credits it buys as tokens, holds, sells, and retires against its emissions.", authors: "Adaeze Nwosu", inst: "Northgate State University", level: "Graduate", time: "75 minutes", tools: ["Excel"], inc: ["note", "sol"], used: 4, license: "CC BY-NC 4.0", added: -1 }),
   R({ id: "TME-0065", d: "other", disc: "Other", discipline: "Forensic accounting", type: "Case", title: "Tracing Embezzled Funds at a Youth Soccer League", summary: "Follow the money through three years of a volunteer treasurer’s bank statements and work out how much is missing.", authors: "Leah Sorensen", inst: "Northgate State University", level: "Upper undergraduate", time: "75 minutes", tools: ["Excel"], inc: ["dataset", "note", "sol"], used: 10, license: "CC BY 4.0", added: 0 }),
-];
-
-/** Published resources that appear on author pages but not in the default browse set. */
-export const extraResources: Resource[] = [
   R({ id: "TME-0088", d: "fin", disc: "Financial accounting", discipline: "Financial accounting", type: "Case", title: "Lease Modifications at Corvid Air", summary: "Remeasure a regional airline’s aircraft leases after a fleet renegotiation and explain the effect on the balance sheet.", authors: "Dana Whitfield", inst: "Riverbend State University", level: "Upper undergraduate", time: "75 minutes", tools: ["Excel"], inc: ["dataset", "note", "sol"], used: 8, license: "CC BY 4.0", added: 5 }),
   R({ id: "TME-0101", d: "fin", disc: "Financial accounting", discipline: "Financial accounting", type: "Case", title: "Contingent Consideration in the Brightwater Acquisition", summary: "Measure an earnout at acquisition and at each reporting date, then trace the changes through the income statement.", authors: "Dana Whitfield, Marcus Osei", inst: "Riverbend State University, University of Illinois Urbana-Champaign", level: "Graduate", time: "75 minutes", tools: ["Excel"], inc: ["note", "sol"], used: 4, license: "CC BY 4.0", added: 11 }),
+  R({ id: "TME-0173", d: "mgmt", disc: "Managerial accounting", discipline: "Managerial accounting", type: "Teaching module", title: "Cost Allocation at Hartwell Clinics", summary: "Allocate shared costs across four clinics three ways, and see how each choice changes which clinic looks profitable.", authors: "Jordan Lee", inst: "Riverbend State University", level: "Upper undergraduate", time: "75 minutes", tools: ["Excel"], inc: ["dataset", "note"], used: 0, license: "CC BY 4.0", added: 36 }),
 ];
 
-export const allResources = (): Resource[] => resources.concat(extraResources);
-export const byId = (id: string): Resource | undefined => allResources().find((r) => r.id === id);
+/** Every published material, as the site starts out. `useCatalog` (lib/catalog.ts) adds what admins and authors changed. */
+export const allResources = (): Resource[] => resources;
+export const byId = (id: string): Resource | undefined => resources.find((r) => r.id === id);
+
+/** Materials that aren't published: in review, declined, or taken down. */
+export const unlisted: Resource[] = UNLISTED.map(({ files: _files, downloads: _downloads, courses: _courses, year: _year, ...r }) => R(r));
+
+/** Published so recently that it has no picture or cover of its own yet, so it shows a placeholder. */
+export const WITHOUT_ART = new Set(["TME-0173"]);
+
+/** The day the prototype takes place: Friday, October 23, 2026. */
+export const TODAY = new Date(Date.UTC(2026, 9, 23));
+
+/** IDs a contributor's new material can get: the ones after the last sample submission. */
+export const NEW_IDS = Array.from({ length: 22 }, (_, i) => "TME-0" + (178 + i));
+
+/** Priya's sample draft, in My resources from the start. */
+export const SAMPLE_DRAFT = "TME-0174";
+
+/** An ID that a page can exist for, even if only this browser knows what's on it. */
+export const possibleId = (id: string) => !!recordById(id) || id === SAMPLE_DRAFT || NEW_IDS.includes(id);
+
+/** Any material the prototype knows about, published or not. */
+export const recordById = (id: string): Resource | undefined => byId(id) || unlisted.find((r) => r.id === id);
 
 export const LICENSE_LINES: Record<LicenseName, string> = {
   "CC BY 4.0": "You can share and adapt this with credit, including for commercial use.",
@@ -171,6 +193,8 @@ export interface ResourceDetail {
   tested: string;
   tools: string[];
   authors: Author[];
+  /** See `Resource.placeholder`. */
+  placeholder?: string;
   files: FileEntry[];
   totalAll: string;
   allLabel: string;
@@ -186,71 +210,13 @@ export interface ResourceDetail {
   related: string[];
 }
 
-const lakeside: ResourceDetail = {
-  id: "TME-0142", d: "fin", discipline: "Financial accounting", type: "Case", aboutTitle: "About this case",
-  title: "Revenue Recognition at Lakeside Fitness: A Membership Bundle Case",
-  summary: "Students find the performance obligations in a bundled gym membership, allocate the price, and build the revenue schedule in Excel.",
-  byline: [{ name: "Dana Whitfield", after: ", Riverbend State University, and " }, { name: "Marcus Osei", after: ", University of Illinois Urbana-Champaign" }],
-  meta: "Updated September 2026 · Version 2 · CC BY 4.0",
-  about: OVERVIEWS["TME-0142"].about,
-  objectives: OVERVIEWS["TME-0142"].objectives,
-  time: "75 minutes", level: "Upper undergraduate", tested: "Fall 2025, Spring 2026", tools: ["Excel"],
-  authors: [
-    { initials: "DW", name: "Dana Whitfield", title: "Associate Professor of Accountancy", inst: "Riverbend State University" },
-    { initials: "MO", name: "Marcus Osei", title: "Clinical Assistant Professor", inst: "University of Illinois Urbana-Champaign" },
-  ],
-  files: [
+const SPECIAL_FILES: Record<string, FileEntry[]> = {
+  "TME-0142": [
     { role: "Case", icon: "file-text", name: "lakeside-fitness-case.pdf", format: "PDF", size: "1.2 MB", gated: false },
     { role: "Membership data", icon: "file-spreadsheet", name: "lakeside-memberships.xlsx", format: "XLSX", size: "340 KB", gated: false },
     { role: "Teaching note", icon: "book-open", name: "lakeside-teaching-note.pdf", format: "PDF", size: "620 KB", gated: true },
     { role: "Solution workbook", icon: "key-round", name: "lakeside-solution.xlsx", format: "XLSX", size: "410 KB", gated: true },
   ],
-  totalAll: "4 files · 2.6 MB", allLabel: "Download all 4 files", allMeta: "One ZIP file, 2.6 MB", publicMeta: "2 files in one ZIP, 1.5 MB",
-  cite: { lead: "Whitfield, D., & Osei, M. (2026). ", italic: "Revenue recognition at Lakeside Fitness: A membership bundle case", tail: " (Version 2) [Teaching case]. Teaching Materials Exchange. https://tme.illinois.edu/r/0142" },
-  license: "CC BY 4.0", downloads: 412, courses: 9, versions: "2 versions",
-  versionList: [{ v: "Version 2", date: "September 2026", note: "Updated the membership data for 2026 prices." }, { v: "Version 1", date: "August 2025", note: "First published." }],
-  related: ["TME-0133", "TME-0118", "TME-0157"],
-};
-
-const genai: ResourceDetail = {
-  id: "TME-0171", d: "emtech", discipline: "Emerging technology", type: "Case", aboutTitle: "About this case",
-  title: "Generative AI in the Monthly Close",
-  summary: "Students review how a controller's team used a generative AI assistant during the monthly close and decide which uses need new review controls.",
-  byline: [{ name: "Elena Fischer", after: " and " }, { name: "Sam Ortega", after: ", Prairie Lakes College" }],
-  meta: "Submitted October 2026 · Version 1 · CC BY 4.0",
-  about: OVERVIEWS["TME-0171"].about,
-  objectives: OVERVIEWS["TME-0171"].objectives,
-  time: "90 minutes", level: "MBA", tested: "Spring 2026", tools: ["Generative AI", "Excel"],
-  authors: [
-    { initials: "EF", name: "Elena Fischer", title: "Associate Professor of Accounting", inst: "Prairie Lakes College" },
-    { initials: "SO", name: "Sam Ortega", title: "Assistant Professor of Information Systems", inst: "Prairie Lakes College" },
-  ],
-  files: [
-    { role: "Case", icon: "file-text", name: "genai-monthly-close-case.pdf", format: "PDF", size: "1.4 MB", gated: false },
-    { role: "Prompt log exhibit", icon: "file-text", name: "prompt-log-exhibit.pdf", format: "PDF", size: "880 KB", gated: false, flag: "Flagged: possible personal data on page 3" },
-    { role: "Teaching note", icon: "book-open", name: "genai-close-teaching-note.pdf", format: "PDF", size: "2.1 MB", gated: true },
-  ],
-  totalAll: "3 files · 4.4 MB", allLabel: "Download all 3 files", allMeta: "One ZIP file, 4.4 MB", publicMeta: "2 files in one ZIP, 2.3 MB",
-  cite: { lead: "Fischer, E., & Ortega, S. (2026). ", italic: "Generative AI in the monthly close", tail: " (Version 1) [Teaching case]. Teaching Materials Exchange." },
-  citeNote: "The link is added when this is published.",
-  license: "CC BY 4.0", downloads: 0, courses: 0, versions: "1 version",
-  versionList: [{ v: "Version 1", date: "October 2026", note: "Submitted for review." }],
-  related: ["TME-0166", "TME-0127", "TME-0109"],
-};
-
-const genaiPublished: ResourceDetail = {
-  ...genai,
-  meta: "Published October 2026 · Version 1 · CC BY 4.0",
-  citeNote: "",
-  cite: { lead: "Fischer, E., & Ortega, S. (2026). ", italic: "Generative AI in the monthly close", tail: " (Version 1) [Teaching case]. Teaching Materials Exchange. https://tme.illinois.edu/r/0171" },
-  files: genai.files.map((f) => ({ ...f, flag: "" })),
-  versionList: [{ v: "Version 1", date: "October 2026", note: "First published." }],
-};
-
-export const details = { lakeside, genai, genaiPublished };
-
-
-const SPECIAL_FILES: Record<string, FileEntry[]> = {
   "TME-0127": [
     { role: "Case brief", icon: "file-text", name: "je-testing-brief.pdf", format: "PDF", size: "780 KB", gated: false },
     { role: "Journal entry dataset", icon: "file-spreadsheet", name: "journal-entries-fy25.csv", format: "CSV", size: "8.4 MB", gated: false },
@@ -265,10 +231,17 @@ const SPECIAL_FILES: Record<string, FileEntry[]> = {
   ],
 };
 
-const DOWNLOADS: Record<string, number> = { "TME-0127": 268, "TME-0133": 155 };
+const DOWNLOADS: Record<string, number> = { "TME-0142": 412, "TME-0127": 268, "TME-0133": 155 };
+
+/** Materials with more than one version, or taught in more than one term. */
+const VERSIONS: Record<string, { v: string; date: string; note: string }[]> = {
+  "TME-0142": [{ v: "Version 2", date: "September 2026", note: "Updated the membership data for 2026 prices." }, { v: "Version 1", date: "August 2025", note: "First published." }],
+};
+const TESTED: Record<string, string> = { "TME-0142": "Fall 2025, Spring 2026" };
 
 /** Names that keep their capitals in a sentence-case (APA) title. */
 const PROPER_NOUNS = [
+  "linden & cole", "hartwell clinics", "meridian freight",
   "python", "power bi", "benford's", "t-bills", "copperline supply", "harlow brewing", "northfield ceramics", "lakeside fitness", "jupyter",
   "corvid air", "brightwater",
   "alder & finch outfitters", "maplewood animal clinic", "granite peak hardware", "schedule c", "r", "ridgeview farms",
@@ -293,18 +266,10 @@ const sentence = (t: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
-/** Full resource page content. Falls back to the Lakeside case for unknown IDs. */
-export function detailFor(id?: string, opts: { published?: boolean } = {}): ResourceDetail {
-  if (id === "TME-0142" || !id) return lakeside;
-  if (id === "TME-0171") return opts.published ? genaiPublished : genai;
-  const r = byId(id);
-  if (!r) return lakeside;
-  const names = r.authors.split(", ");
-  const insts = names.length > 1 && r.inst.indexOf(", ") > -1 ? r.inst.split(", ") : names.map(() => r.inst);
-  const sameInst = insts.every((x) => x === insts[0]);
-  const byline = sameInst
-    ? names.map((n, i) => ({ name: n, after: i < names.length - 1 ? " and " : ", " + insts[0] }))
-    : names.map((n, i) => ({ name: n, after: ", " + insts[i] + (i < names.length - 1 ? ", and " : "") }));
+/** A material's own files: the ones written for it, or a set named after its title that matches what it includes. */
+export function filesFor(r: Pick<Resource, "id" | "title" | "type" | "tools" | "inc">): FileEntry[] {
+  const own = SPECIAL_FILES[r.id] || UNLISTED.find((x) => x.id === r.id)?.files;
+  if (own) return own;
   const slug = r.title.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").slice(0, 3).join("-");
   const py = r.tools.indexOf("Python") > -1;
   const main: FileEntry =
@@ -313,35 +278,101 @@ export function detailFor(id?: string, opts: { published?: boolean } = {}): Reso
       : r.type === "Data exercise"
         ? { role: "Instructions", icon: "file-text", name: slug + "-instructions.pdf", format: "PDF", size: "540 KB", gated: false }
         : { role: "Module guide", icon: "file-text", name: slug + "-guide.pdf", format: "PDF", size: "900 KB", gated: false };
-  const files: FileEntry[] =
-    SPECIAL_FILES[id] ||
-    [main].concat(
-      r.inc.map((k): FileEntry =>
-        k === "dataset"
-          ? { role: "Dataset", icon: "file-spreadsheet", name: slug + (py ? "-data.csv" : "-data.xlsx"), format: py ? "CSV" : "XLSX", size: "2.3 MB", gated: false }
-          : k === "note"
-            ? { role: "Teaching note", icon: "book-open", name: slug + "-teaching-note.pdf", format: "PDF", size: "610 KB", gated: true }
-            : { role: "Solution", icon: "key-round", name: slug + (py ? "-solution.ipynb" : "-solution.xlsx"), format: py ? "IPYNB" : "XLSX", size: "480 KB", gated: true },
-      ),
-    );
-  const pub = files.filter((f) => !f.gated).length;
-  const apa = names.map((n) => {
-    const p = n.split(" ");
-    return p[p.length - 1] + ", " + p[0][0] + ".";
+  return [main].concat(
+    r.inc.map((k): FileEntry =>
+      k === "dataset"
+        ? { role: "Dataset", icon: "file-spreadsheet", name: slug + (py ? "-data.csv" : "-data.xlsx"), format: py ? "CSV" : "XLSX", size: "2.3 MB", gated: false }
+        : k === "note"
+          ? { role: "Teaching note", icon: "book-open", name: slug + "-teaching-note.pdf", format: "PDF", size: "610 KB", gated: true }
+          : { role: "Solution", icon: "key-round", name: slug + (py ? "-solution.ipynb" : "-solution.xlsx"), format: py ? "IPYNB" : "XLSX", size: "480 KB", gated: true },
+    ),
+  );
+}
+
+/** A material's authors, each with the institution they're listed with. */
+export function peopleFor(r: Pick<Resource, "authors" | "inst">): { name: string; inst: string }[] {
+  const names = r.authors.split(", ");
+  const insts = names.length > 1 && r.inst.indexOf(", ") > -1 ? r.inst.split(", ") : names.map(() => r.inst);
+  return names.map((name, i) => ({ name, inst: insts[i] || insts[0] }));
+}
+
+export const downloadsFor = (r: Pick<Resource, "id" | "used">) => UNLISTED.find((x) => x.id === r.id)?.downloads ?? (DOWNLOADS[r.id] || r.used * 38 + 21);
+
+/** "1.5 MB" for a set of files. */
+function totalSize(files: FileEntry[]) {
+  const kb = files.reduce((n, f) => n + parseFloat(f.size) * (/MB/.test(f.size) ? 1000 : 1), 0);
+  return kb >= 1000 ? (kb / 1000).toFixed(1) + " MB" : Math.round(kb) + " KB";
+}
+
+const countFiles = (n: number) => n + (n === 1 ? " file" : " files");
+
+/** "[Teaching case]" in a citation. A teaching module already says it's for teaching. */
+const citeType = (type: string) => (/^teaching/i.test(type) ? type : "Teaching " + type.toLowerCase());
+
+/** Three published materials like this one: the same discipline first, then the same type, level, and tools. */
+function relatedTo(r: Resource, pool: Resource[]) {
+  const near = (x: Resource) => (x.d === r.d ? 8 : 0) + (x.type === r.type ? 2 : 0) + (x.level === r.level ? 2 : 0) + x.tools.filter((t) => t !== "Excel" && r.tools.includes(t)).length * 3;
+  return pool
+    .filter((x) => x.id !== r.id)
+    .sort((a, b) => near(b) - near(a) || b.used - a.used || b.added - a.added)
+    .slice(0, 3)
+    .map((x) => x.id);
+}
+
+export interface DetailExtras {
+  files?: FileEntry[];
+  /** Authors with the title they're listed with, if it isn't in `AUTHORS`. */
+  people?: { name: string; inst: string; title?: string }[];
+  /** The overview and learning objectives. They're long, so only server pages load them (lib/overviews.ts) and pass them on. */
+  overview?: { about: string[]; objectives: string[] };
+  /** Not published yet: no link in the citation, and no counts. */
+  review?: boolean;
+  /** An approved update to a published material. */
+  version?: number;
+  /** The published materials that Related materials picks from. */
+  pool?: Resource[];
+}
+
+/** Full resource page content for a material. */
+export function detailOf(r: Resource, x: DetailExtras = {}): ResourceDetail {
+  const people: { name: string; inst: string; title?: string }[] = x.people?.length ? x.people : peopleFor(r);
+  const files = x.files || filesFor(r);
+  const open = files.filter((f) => !f.gated);
+  const last = people.length - 1;
+  const and = (i: number) => (i === last - 1 ? (last > 1 ? ", and " : " and ") : ", ");
+  const byline = people.every((p) => p.inst === people[0].inst)
+    ? people.map((p, i) => ({ name: p.name, after: i < last ? and(i) : p.inst ? ", " + p.inst : "" }))
+    : people.map((p, i) => ({ name: p.name, after: (p.inst ? ", " + p.inst : "") + (i === last ? "" : i === last - 1 ? ", and " : "; ") }));
+  const apa = people.map((p) => {
+    const w = p.name.trim().split(/\s+/);
+    return w.length > 1 ? w[w.length - 1] + ", " + w[0][0] + "." : w[0];
   });
-  const apaStr = apa.length === 1 ? apa[0] : apa.slice(0, -1).join(", ") + ", & " + apa[apa.length - 1];
+  const month = updatedOn(r).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const year = UNLISTED.find((u) => u.id === r.id)?.year || 2026;
+  const versionList = (x.version ? [{ v: "Version " + x.version, date: "October 2026", note: "Updated by the authors." }] : []).concat(VERSIONS[r.id] || [{ v: "Version 1", date: year === 2026 ? month : String(year), note: x.review ? "Submitted for review." : "First published." }]);
+  const v = versionList[0].v;
   return {
     id: r.id, d: r.d, discipline: r.discipline, type: r.type, aboutTitle: "About this " + r.type.toLowerCase(),
-    title: r.title, summary: r.summary, byline,
-    meta: "Updated 2026 · Version 1 · " + r.license,
-    about: OVERVIEWS[r.id]?.about || [r.summary], objectives: OVERVIEWS[r.id]?.objectives || [], time: r.time, level: r.level, tested: "Spring 2026", tools: r.tools,
-    authors: names.map((n, i) => ({ initials: initialsOf(n), name: n, title: AUTHORS[n]?.title || "", inst: insts[i] })),
-    files, totalAll: files.length + " files", allLabel: "Download all " + files.length + " files", allMeta: "One ZIP file", publicMeta: pub + (pub === 1 ? " file" : " files") + " in one ZIP",
-    cite: { lead: apaStr + " (2026). ", italic: sentence(r.title), tail: " (Version 1) [Teaching " + r.type.toLowerCase() + "]. Teaching Materials Exchange. https://tme.illinois.edu/r/" + r.id.slice(4) },
-    license: r.license, downloads: DOWNLOADS[id] || r.used * 38 + 21, courses: r.used, versions: "1 version",
-    versionList: [{ v: "Version 1", date: "2026", note: "First published." }],
-    related: resources.filter((x) => x.id !== id).filter((x, i) => x.d === r.d || i < 4).slice(0, 3).map((x) => x.id),
+    title: r.title, summary: r.summary, byline, placeholder: r.placeholder,
+    meta: (x.review ? "Submitted " + month : "Updated " + (year === 2026 ? versionList[0].date : year)) + " · " + v + " · " + r.license,
+    about: x.overview?.about.length ? x.overview.about : [r.summary], objectives: x.overview?.objectives || [], time: r.time, level: r.level, tested: TESTED[r.id] || "Spring 2026", tools: r.tools,
+    authors: people.map((p) => ({ initials: initialsOf(p.name), name: p.name, title: p.title || AUTHORS[p.name]?.title || "", inst: p.inst })),
+    files, totalAll: countFiles(files.length) + " · " + totalSize(files), allLabel: files.length === 1 ? "Download the file" : "Download all " + files.length + " files", allMeta: "One ZIP file, " + totalSize(files), publicMeta: countFiles(open.length) + " in one ZIP, " + totalSize(open),
+    cite: {
+      lead: (apa.length === 1 ? apa[0] : apa.slice(0, -1).join(", ") + ", & " + apa[apa.length - 1]) + ` (${year}). `,
+      italic: sentence(r.title),
+      tail: ` (${v}) [${citeType(r.type)}]. Teaching Materials Exchange.` + (x.review ? "" : " https://tme.illinois.edu/r/" + r.id.slice(4)),
+    },
+    citeNote: x.review ? "The link is added when this is published." : undefined,
+    license: r.license, downloads: x.review ? 0 : downloadsFor(r), courses: r.used, versions: versionList.length + (versionList.length === 1 ? " version" : " versions"), versionList,
+    related: relatedTo(r, x.pool || resources),
   };
+}
+
+/** Full resource page content by ID, as the site starts out. Undefined for an unknown ID. */
+export function detailFor(id: string): ResourceDetail | undefined {
+  const r = recordById(id);
+  return r && detailOf(r);
 }
 
 export type FilterKey = "disc" | "type" | "level" | "tools" | "inc" | "license";
@@ -349,19 +380,24 @@ export type FilterKey = "disc" | "type" | "level" | "tools" | "inc" | "license";
 export interface FilterDef {
   key: FilterKey;
   title: string;
-  options: { label: string; count: number }[];
-  more?: string;
+  options: string[];
 }
 
-const opt = (arr: [string, number][]) => arr.map(([label, count]) => ({ label, count }));
+/** Every tool the published materials use, the most used first. */
+const TOOLS = (() => {
+  const n: Record<string, number> = {};
+  resources.concat(unlisted).forEach((r) => r.tools.forEach((t) => (n[t] = (n[t] || 0) + 1)));
+  return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b));
+})();
 
+/** Browse filters. How many materials each option has is counted from the materials themselves. */
 export const filterDefs: FilterDef[] = [
-  { key: "disc", title: "Discipline", options: opt([["Financial accounting", 31], ["Audit", 24], ["Managerial accounting", 17], ["Data analytics", 15], ["Tax", 14], ["Accounting information systems", 12], ["Emerging technology", 9], ["Other", 6]]) },
-  { key: "type", title: "Type", options: opt([["Case", 52], ["Data exercise", 41], ["Teaching module", 35]]) },
-  { key: "level", title: "Course level", options: opt([["Introductory undergraduate", 22], ["Upper undergraduate", 54], ["Graduate", 33], ["MBA", 19]]) },
-  { key: "tools", title: "Tools", options: opt([["Excel", 71], ["Python", 18], ["Power BI", 11], ["Tableau", 9], ["Generative AI", 8]]), more: "Show 9 more tools" },
-  { key: "inc", title: "Includes", options: opt([["Dataset", 64], ["Teaching note", 102], ["Solution", 77]]) },
-  { key: "license", title: "License", options: opt([["CC BY 4.0", 81], ["CC BY-NC 4.0", 33], ["CC BY-NC-SA 4.0", 14]]) },
+  { key: "disc", title: "Discipline", options: ["Financial accounting", "Audit", "Tax", "Managerial accounting", "Accounting information systems", "Data analytics", "Emerging technology", "Other"] },
+  { key: "type", title: "Type", options: ["Case", "Data exercise", "Teaching module"] },
+  { key: "level", title: "Course level", options: ["Introductory undergraduate", "Upper undergraduate", "Graduate", "MBA"] },
+  { key: "tools", title: "Tools", options: TOOLS },
+  { key: "inc", title: "Includes", options: ["Dataset", "Teaching note", "Solution"] },
+  { key: "license", title: "License", options: ["CC BY 4.0", "CC BY-NC 4.0", "CC BY-NC-SA 4.0"] },
 ];
 
 export function matches(r: Resource, key: FilterKey, label: string): boolean {
@@ -490,9 +526,7 @@ export function authorInstitution(name: string) {
     .filter((r) => r.authors.split(", ").includes(name))
     .sort((a, b) => b.added - a.added)[0];
   if (!first) return "";
-  const names = first.authors.split(", ");
-  const insts = first.inst.split(", ");
-  return insts.length > 1 ? insts[names.indexOf(name)] || insts[0] : first.inst;
+  return peopleFor(first).find((p) => p.name === name)?.inst || first.inst;
 }
 
 /** School email domains, for the members' sign-in emails. All but Illinois are fictional. */
@@ -520,10 +554,14 @@ export const MEMBER_PORTRAITS = new Set(["Alex Kim", "Morgan Blake", "Jordan Noo
 /** A person's portrait, or undefined for someone without one (like a co-author typed into a new submission). */
 export const authorPhoto = (name: string) => (AUTHORS[name] || MEMBER_PORTRAITS.has(name) ? `/images/author-${authorSlug(name)}.webp` : undefined);
 
-/** When a material was last updated, from its recency rank: the newest on October 30, 2026, each one before it four days earlier. */
+/**
+ * When a material was last updated, from its recency rank. The newest ones line up with the
+ * decisions in the admin's submissions (lib/admin-data.ts): October 21, 17, 16, 15, and 13, 2026.
+ * Before that, one every five days, back to the start of the year.
+ */
 export function updatedOn(r: Pick<Resource, "added">) {
-  const newest = Math.max(...allResources().map((x) => x.added));
-  return new Date(Date.UTC(2026, 9, 30 - (newest - r.added) * 4));
+  const back = r.added > 36 ? 0 : r.added === 36 ? 2 : r.added >= 26 ? 6 + Math.round(((35 - r.added) * 4) / 9) : 10 + Math.round(26 - r.added) * 5;
+  return new Date(TODAY.getTime() - back * 86400000);
 }
 
 export interface Person {
@@ -535,6 +573,8 @@ export interface Person {
   inst: string;
   email: string;
   orcid: string;
+  /** The name on their profile, if they changed it. `name` stays the one their materials are listed under. */
+  shown?: string;
 }
 
 export const PEOPLE: Record<Person["key"], Person> = {
@@ -562,6 +602,9 @@ export const MEMBERS: Member[] = Object.entries(AUTHORS).map(([name, { title }])
   const local = parts[0][0] + parts.slice(1).join("").replace(/[^a-z]/g, "");
   return { name, title, inst, email: `${local}@${INSTITUTION_DOMAINS[inst] || "example.edu"}` };
 });
+
+/** Whether a person has an author page: they're an author of something published, unpublished, or in review. */
+export const hasAuthorPage = (name: string) => [...resources, ...unlisted].some((r) => r.authors.split(", ").includes(name));
 
 /** The member who signs in with this email, if any. Ignores case and spaces around it. */
 export const memberByEmail = (email: string) => {

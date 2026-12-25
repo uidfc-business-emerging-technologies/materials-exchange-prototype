@@ -1,17 +1,18 @@
 "use client";
 
-import { ArrowRight, CircleX, Info } from "lucide-react";
+import { ArrowRight, CircleX, Clock, Info } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { CatalogEntry } from "@/lib/catalog";
+import { detailOf, filterHref } from "@/lib/data";
 import { useDemo } from "@/lib/demo";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { infoToast } from "@/components/ui/overlays";
+import { signInHref } from "@/components/site/SiteHeader";
 import { SplitArt } from "@/components/site/SplitArt";
 import split from "@/components/site/SplitPage.module.css";
 import styles from "./NotFound.module.css";
-
-const GONE = { title: "Fraud Triangle Mini-Cases", lead: "Raman, P. (2025). ", italic: "Fraud triangle mini-cases", tail: " (Version 1) [Teaching module]. Teaching Materials Exchange. https://tme.illinois.edu/r/0066" };
 
 const LINKS = [
   { label: "Browse all materials", sub: "Search and filter every case, dataset, and module.", href: "/browse" },
@@ -20,11 +21,17 @@ const LINKS = [
   { label: "Contact us", sub: "Tell us which link brought you here.", href: "" },
 ];
 
-/** 404, or the notice an old link to an unpublished resource shows. */
-export function NotFoundView({ kind = "404" }: { kind?: "404" | "unpublished" }) {
+/**
+ * 404, or the notice a link to a material that isn't up shows: one that was unpublished, or one
+ * that's still in review. An unpublished one keeps its citation, so work that cites it still makes sense.
+ */
+export function NotFoundView({ kind = "404", entry }: { kind?: "404" | "unpublished" | "review"; entry?: CatalogEntry }) {
   const pathname = usePathname();
   const demo = useDemo();
-  const gone = kind === "unpublished";
+  const gone = kind === "unpublished" && entry ? detailOf(entry.r, { people: entry.people, files: entry.files }) : null;
+  const mine = demo.auth !== "out" && !!entry?.people.some((p) => p.name === demo.me.name);
+  // The sample one was unpublished by its author. Anything else was unpublished here, from the admin's Materials.
+  const when = entry?.r.id === "TME-0066" ? "Its authors unpublished it in August 2026." : "It was unpublished in October 2026.";
   return (
     <div className={split.split}>
       <div className={split.col}>
@@ -34,8 +41,10 @@ export function NotFoundView({ kind = "404" }: { kind?: "404" | "unpublished" })
               No longer available
             </Badge>
             <h1 className={split.h1}>This resource is no longer available</h1>
-            <p className={split.lead}>Its authors unpublished {GONE.title} in August 2026. If you already downloaded it, you can keep using your copy under its license.</p>
-            {demo.auth !== "out" && demo.me.name === "Priya Raman" ? (
+            <p className={split.lead}>
+              You&apos;re looking for {gone.title}. {when} If you already downloaded it, you can keep using your copy under its license.
+            </p>
+            {mine ? (
               <p className={styles.note}>
                 <Info size={18} aria-hidden />
                 <span>
@@ -45,17 +54,36 @@ export function NotFoundView({ kind = "404" }: { kind?: "404" | "unpublished" })
             ) : null}
             <h2 className={styles.h2}>Cite this</h2>
             <p className={styles.cite}>
-              {GONE.lead}
-              <i>{GONE.italic}</i>
-              {GONE.tail}
+              {gone.cite.lead}
+              <i>{gone.cite.italic}</i>
+              {gone.cite.tail}
             </p>
             <div className={split.actions}>
-              <ButtonLink href="/browse?disc=Audit" size="lg">
-                Browse audit materials
+              <ButtonLink href={filterHref("disc", entry!.r.disc)} size="lg">
+                Browse {entry!.r.disc.toLowerCase()} materials
               </ButtonLink>
               <ButtonLink href="/" variant="secondary" size="lg">
                 Go to the home page
               </ButtonLink>
+            </div>
+          </>
+        ) : kind === "review" ? (
+          <>
+            <Badge tone="info" icon={<Clock size={16} aria-hidden />} className={styles.badge}>
+              Not published yet
+            </Badge>
+            <h1 className={split.h1}>This resource isn&apos;t published yet</h1>
+            <p className={split.lead}>Until our team approves it, only its authors can see it. Once it&apos;s published, it opens at this link.</p>
+            {demo.auth === "out" ? <p className={styles.path}>If you&apos;re one of its authors, sign in to see it.</p> : null}
+            <div className={split.actions}>
+              <ButtonLink href="/browse" size="lg">
+                Browse materials
+              </ButtonLink>
+              {demo.auth === "out" ? (
+                <ButtonLink href={signInHref(pathname || undefined)} variant="secondary" size="lg">
+                  Sign in
+                </ButtonLink>
+              ) : null}
             </div>
           </>
         ) : (
@@ -95,7 +123,7 @@ export function NotFoundView({ kind = "404" }: { kind?: "404" | "unpublished" })
           </>
         )}
       </div>
-      <SplitArt discipline={gone ? "audit" : "other"} seed={gone ? "TME-0066" : "not-found"} cellSize={32} image="not-found" />
+      <SplitArt discipline={gone ? gone.d : "other"} seed={gone ? gone.id : "not-found"} cellSize={32} image="not-found" />
     </div>
   );
 }

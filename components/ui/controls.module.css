@@ -19,6 +19,7 @@
 }
 
 .checkbox {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -42,6 +43,13 @@
 .checkbox[data-indeterminate] {
   border-color: var(--navy);
   background: var(--navy);
+}
+
+/* A bigger target than the box itself, for a checkbox with no text beside it, like a table row's. */
+.checkbox::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
 }
 
 .checkbox:focus-visible {
@@ -153,7 +161,8 @@
 }
 
 /* ---------- Fields ---------- */
-.field {
+/* No specificity, so a field's own class can lay it out differently (a label beside its select, say). */
+:where(.field) {
   display: flex;
   flex-direction: column;
   gap: var(--field-gap, 6px);

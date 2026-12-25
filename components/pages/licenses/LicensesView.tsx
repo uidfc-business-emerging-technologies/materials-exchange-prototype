@@ -3,10 +3,12 @@
 import { ArrowRight, Check, Copy, ExternalLink, Minus, Repeat, Star, Upload, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { allResources, LICENSE_LINES, type LicenseName } from "@/lib/data";
+import { useCatalog } from "@/lib/catalog";
+import { copyText } from "@/lib/clipboard";
+import { LICENSE_LINES, type LicenseName } from "@/lib/data";
 import { Badge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { Disclosure } from "@/components/ui/overlays";
+import { Disclosure, infoToast } from "@/components/ui/overlays";
 import { DividedGrid } from "@/components/site/DividedGrid";
 import { Illustration, type IllustrationName } from "@/components/site/Illustration";
 import styles from "./Licenses.module.css";
@@ -128,17 +130,16 @@ function DefaultBadge({ className }: { className?: string }) {
 
 /** Licenses: what each Creative Commons license on the exchange lets people do, in plain language. */
 export function LicensesView() {
-  const all = allResources();
-  const count = (name: LicenseName) => all.filter((r) => r.license === name).length;
+  const { published } = useCatalog();
+  const count = (name: LicenseName) => published.filter((r) => r.license === name).length;
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const copy = () => {
-    try {
-      navigator.clipboard?.writeText(CREDIT_LINE).catch(() => {});
-    } catch {
-      // Clipboard can be blocked; the line is still on screen to select.
+  const copy = async () => {
+    if (!(await copyText(CREDIT_LINE))) {
+      infoToast("Your browser blocked copying. Select the credit line and copy it instead.");
+      return;
     }
     setCopied(true);
     clearTimeout(timer.current);
@@ -229,7 +230,8 @@ export function LicensesView() {
         <h2 id="glance-h" className={styles.h2}>
           At a glance
         </h2>
-        <div className={styles.tableWrap} role="region" aria-labelledby="glance-h" tabIndex={0}>
+        <p className={styles.tableHint}>Swipe the table sideways to compare all three.</p>
+        <div className={styles.tableWrap} role="region" aria-label="License comparison table" tabIndex={0}>
           <table className={styles.table}>
             <thead>
               <tr>

@@ -82,12 +82,12 @@
 .accent {
   background: var(--orange);
   border-color: var(--orange);
-  color: #fff;
+  color: var(--ink-strong);
 }
 
 .accent:hover {
-  background: var(--orange-dark);
-  border-color: var(--orange-dark);
+  background: #ff7a2e;
+  border-color: #ff7a2e;
 }
 
 .danger {

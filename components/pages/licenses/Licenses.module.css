@@ -230,9 +230,29 @@
 }
 
 /* ---------- At a glance ---------- */
+/* The table is wider than a phone, so a shadow on either edge shows there's more that way. */
 .tableWrap {
+  position: relative;
   margin-top: 20px;
   overflow-x: auto;
+  background:
+    linear-gradient(90deg, #fff 30%, transparent) left / 40px 100% no-repeat local,
+    linear-gradient(270deg, #fff 30%, transparent) right / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(19, 41, 75, 0.22), transparent) left / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(19, 41, 75, 0.22), transparent) right / 14px 100% no-repeat scroll;
+}
+
+.tableHint {
+  display: none;
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--text-3);
+}
+
+@media (max-width: 680px) {
+  .tableHint {
+    display: block;
+  }
 }
 
 .table {

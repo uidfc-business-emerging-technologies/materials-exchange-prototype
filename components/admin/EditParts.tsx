@@ -3,11 +3,11 @@
 import { ArrowLeft, Check, ChevronRight, ExternalLink, Pencil, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/controls";
 import { ErrorSummary, type FormError } from "@/components/ui/ErrorSummary";
-import { toast } from "@/components/ui/overlays";
+import { Modal, toast } from "@/components/ui/overlays";
 import s from "./EditParts.module.css";
 
 /**
@@ -69,7 +69,7 @@ export function EditHeader({
   badge: React.ReactNode;
   sub: string;
   lead: React.ReactNode;
-  open: { href: string; label: string };
+  open?: { href: string; label: string };
 }) {
   return (
     <>
@@ -90,11 +90,13 @@ export function EditHeader({
             </div>
           </div>
         </div>
-        <ButtonLink href={open.href} variant="secondary" size="sm" target="_blank" rel="noreferrer">
-          {open.label}
-          <ExternalLink size={15} aria-hidden />
-          <span className="sr-only"> (opens in a new tab)</span>
-        </ButtonLink>
+        {open ? (
+          <ButtonLink href={open.href} variant="secondary" size="sm" target="_blank" rel="noreferrer">
+            {open.label}
+            <ExternalLink size={15} aria-hidden />
+            <span className="sr-only"> (opens in a new tab)</span>
+          </ButtonLink>
+        ) : null}
       </div>
     </>
   );
@@ -185,11 +187,57 @@ export function DangerZone({ title, body, button, word, onDelete }: { title: str
   );
 }
 
+/** Asks before a link on the page, or closing the tab, throws away unsaved changes. */
+function LeaveGuard({ dirty }: { dirty: boolean }) {
+  const router = useRouter();
+  const [to, setTo] = useState("");
+  useEffect(() => {
+    if (!dirty) return;
+    const onClose = (e: BeforeUnloadEvent) => e.preventDefault();
+    const onClick = (e: MouseEvent) => {
+      const link = (e.target as HTMLElement).closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!link || link.target === "_blank" || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const url = new URL(link.href);
+      if (url.origin !== location.origin || (url.pathname === location.pathname && url.hash)) return;
+      // On the window and before React sees the click, so the link itself doesn't also navigate.
+      e.preventDefault();
+      e.stopPropagation();
+      setTo(url.pathname + url.search + url.hash);
+    };
+    window.addEventListener("beforeunload", onClose);
+    window.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onClose);
+      window.removeEventListener("click", onClick, true);
+    };
+  }, [dirty]);
+  return (
+    <Modal
+      open={!!to}
+      onOpenChange={(o) => !o && setTo("")}
+      title="Leave without saving?"
+      description="Your changes on this page haven’t been saved."
+      width={440}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => setTo("")}>
+            Keep editing
+          </Button>
+          <Button variant="danger" onClick={() => router.push(to)}>
+            Leave without saving
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
 /** Sticky footer with save state, discard, back, and save. Save stays disabled until something changes. */
 export function SaveBar({ dirty, savedOnce, onDiscard, onSave, back }: { dirty: boolean; savedOnce: boolean; onDiscard: () => void; onSave: () => void; back: { href: string; label: string } }) {
   const Icon = dirty ? Pencil : Check;
   return (
     <div className={s.saveBar}>
+      <LeaveGuard dirty={dirty} />
       <span role="status" className={s.saveLine} data-dirty={dirty || undefined}>
         <Icon size={16} aria-hidden />
         {dirty ? "Unsaved changes" : savedOnce ? "All changes saved" : "No changes yet"}

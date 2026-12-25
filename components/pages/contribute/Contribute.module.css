@@ -2,16 +2,15 @@
   padding: clamp(24px, 3.125vw, 40px) var(--gutter) clamp(56px, 6.25vw, 80px);
 }
 
-.narrow {
-  max-width: 920px;
+/* Every step shares one centered column, so the title and the steps stay put between them. */
+.form {
+  max-width: 1080px;
+  margin: 0 auto;
 }
 
-.narrow .stepBody {
-  max-width: 720px;
-}
-
-.wide {
-  max-width: 1200px;
+/* Lines up with the title and the steps, so the form doesn't move sideways from step to step. */
+.oneCol {
+  max-width: 760px;
 }
 
 .narrowCenter {
@@ -26,7 +25,24 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px 24px;
-  max-width: 920px;
+}
+
+.formNote {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 20px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--action-tint);
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+
+.formNote svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--action);
 }
 
 .h1 {
@@ -55,10 +71,15 @@
 }
 
 .eyebrow {
-  margin-top: 24px;
-  font-size: 13.5px;
+  margin-top: 16px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.3;
   color: var(--text-3);
+}
+
+.eyebrow + .h1 {
+  margin-top: 8px;
 }
 
 .lead {
@@ -100,7 +121,7 @@
 }
 
 .gateBtn {
-  margin-top: 24px;
+  margin-top: 28px;
 }
 
 .stateBadge {
@@ -112,7 +133,6 @@
 
 /* ---------- Stepper ---------- */
 .stepper {
-  max-width: 920px;
   margin-top: 28px;
 }
 
@@ -209,6 +229,7 @@
 }
 
 .stepBody {
+  min-width: 0;
   margin-top: 40px;
 }
 
@@ -641,6 +662,10 @@
 .solutionWarn svg {
   flex: none;
   margin-top: 2px;
+}
+
+.flagged a {
+  text-decoration: underline;
 }
 
 .flagged {
@@ -1556,6 +1581,32 @@
 
   .attestArt {
     width: 68px;
+  }
+
+  /* The author's buttons go under their details, which get the full width. */
+  .authorHead {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+
+  .authorInfo {
+    flex-basis: calc(100% - 28px - 44px - 24px);
+  }
+
+  .authorActions {
+    margin-left: calc(28px + 44px + 14px);
+  }
+
+  .authorEditing .authorActions {
+    margin-left: auto;
+  }
+
+  .corrRow {
+    padding-left: calc(28px + 44px + 24px);
+  }
+
+  .footer > button {
+    width: 100%;
   }
 
   .draftList {

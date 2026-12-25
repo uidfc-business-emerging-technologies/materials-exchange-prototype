@@ -53,7 +53,7 @@ export function LibraryView() {
             const { src, small } = coverFiles(r.id);
             return (
               <li key={r.id} className={styles.coverItem}>
-                <a href={src} target="_blank" rel="noreferrer" className={styles.cover}>
+                <a href={src} target="_blank" rel="noreferrer" className={styles.cover} aria-label={`Cover of ${r.title}, full size`}>
                   <img src={small} alt="" width={640} height={427} loading="lazy" decoding="async" />
                 </a>
                 <span className={styles.id}>{r.id}</span>
@@ -71,7 +71,7 @@ export function LibraryView() {
             const { src, small } = coverFiles(id);
             return (
               <li key={id} className={styles.coverItem}>
-                <a href={src} target="_blank" rel="noreferrer" className={styles.cover}>
+                <a href={src} target="_blank" rel="noreferrer" className={styles.cover} aria-label={`Placeholder cover ${id.slice(-1)}, full size`}>
                   <img src={small} alt="" width={640} height={427} loading="lazy" decoding="async" />
                 </a>
                 <span className={styles.id}>{id}-watercolor.webp</span>

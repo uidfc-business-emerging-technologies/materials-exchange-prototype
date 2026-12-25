@@ -13,5 +13,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function VerificationDetailPage({ params }: Props) {
   const { id } = await params;
   if (!APPLICANTS[id]) notFound();
-  return <VerificationDetail id={id} />;
+  return <VerificationDetail key={id} id={id} />;
 }

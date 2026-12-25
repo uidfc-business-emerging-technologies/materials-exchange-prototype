@@ -1,4 +1,4 @@
-import { allResources, type DisciplineKey } from "@/lib/data";
+import { allResources, WITHOUT_ART, type DisciplineKey } from "@/lib/data";
 import styles from "./Illustration.module.css";
 
 /**
@@ -78,10 +78,10 @@ export type IllustrationName =
   | "license-credit";
 
 /**
- * Every published resource has a 3:2 illustration named after its ID and a watercolor cover
+ * Every published resource (but the ones in `WITHOUT_ART`) has a 3:2 illustration named after its ID and a watercolor cover
  * (lib/covers.ts). The first eleven also have three square photo cutouts, `<ID>-a` to `<ID>-c`.
  */
-const WIDE = new Set<string>([...allResources().map((r) => r.id), "about-hero", "about-bif", "about-center"]);
+const WIDE = new Set<string>([...allResources().map((r) => r.id).filter((id) => !WITHOUT_ART.has(id)), "about-hero", "about-bif", "about-center"]);
 const WITH_CUTOUTS = new Set(["TME-0088", "TME-0101", "TME-0109", "TME-0118", "TME-0127", "TME-0133", "TME-0142", "TME-0149", "TME-0157", "TME-0161", "TME-0166"]);
 
 export const hasMaterialImage = (id: string): id is `TME-${string}` => WIDE.has(id);

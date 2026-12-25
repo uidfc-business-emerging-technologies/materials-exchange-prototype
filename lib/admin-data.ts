@@ -74,8 +74,8 @@ export const APPLICANTS: Record<string, Applicant> = {
   },
   jnoor: {
     id: "jnoor",
-    name: "Jamal Noor",
-    first: "Jamal",
+    name: "Jordan Noor",
+    first: "Jordan",
     email: "jnoor@kessler.edu",
     inst: "Kessler College",
     when: "Today 11:05",
@@ -89,8 +89,8 @@ export const APPLICANTS: Record<string, Applicant> = {
       ["doc", "Document, 1 page"],
       ["ok", "Name found"],
     ],
-    quote: "We are pleased to appoint Jamal Noor as Lecturer in Accountancy for the 2026–27 academic year, teaching ACCY 201 and ACCY 302.",
-    why: "Jamal uploaded a document instead of a faculty page. Documents are always reviewed by a person, even when every check passes.",
+    quote: "We are pleased to appoint Jordan Noor as Lecturer in Accountancy for the 2026–27 academic year, teaching ACCY 201 and ACCY 302.",
+    why: "Jordan uploaded a document instead of a faculty page. Documents are always reviewed by a person, even when every check passes.",
     history: [
       { when: "Oct 12, 9:30 AM", what: "Created an account", icon: "user", tone: "info", detail: "Chose “I'll do this later” for verification." },
       { when: "Today 11:05", what: "Uploaded a document", icon: "upload", tone: "info", detail: "appointment-letter-2026.pdf" },
@@ -102,7 +102,7 @@ export const APPLICANTS: Record<string, Applicant> = {
     first: "Priya",
     email: "praman@riverbend.edu",
     inst: "Riverbend State University",
-    when: "Today 10:41",
+    when: "Oct 17",
     wait: "Approved automatically",
     page: "riverbend.edu/accountancy/faculty/priya-raman",
     label: "Instructor",
@@ -116,7 +116,7 @@ export const APPLICANTS: Record<string, Applicant> = {
     why: "Shown for spot checks. The page lists Priya as an assistant professor who teaches.",
     history: [
       { when: "Oct 17, 2025", what: "Approved automatically", icon: "ok", tone: "ok", detail: "Domain, page and title matched." },
-      { when: "Today 10:41", what: "Renewed automatically", icon: "ok", tone: "ok", detail: "Same faculty page, checked again." },
+      { when: "Oct 17, 2026", what: "Renewed automatically", icon: "ok", tone: "ok", detail: "Same faculty page, checked again." },
     ],
   },
 };
@@ -125,9 +125,16 @@ export const APPLICANT_ORDER = ["mblake", "akim", "jnoor", "praman"];
 
 export const DECLINE_REASONS = ["Not an instructor (student or staff)", "Name isn't on the page", "Page isn't on a school website", "Something else"];
 
-export const VERIFY_MESSAGES = {
-  decline:
+/** The email for each reason. The last one is for the admin to finish. */
+export const DECLINE_MESSAGES: Record<string, string> = {
+  "Not an instructor (student or staff)":
     "Thanks for applying. We couldn't confirm from your page that you teach a course, so we can't unlock teaching notes yet. If you're the instructor of record for a course, reply with a page that shows it, like a course schedule or syllabus.",
+  "Name isn't on the page": "Thanks for applying. The page you sent doesn't list your name, so we can't unlock teaching notes yet. Could you reply with a page that shows your name and title?",
+  "Page isn't on a school website": "Thanks for applying. The page you sent isn't on your school's website, so we can't unlock teaching notes yet. Could you reply with a page on your school's site that lists your name and title?",
+  "Something else": "Thanks for applying. We can't unlock teaching notes yet because ",
+};
+
+export const VERIFY_MESSAGES = {
   doc: "Thanks for applying. We couldn't use the document you sent. Could you reply with a recent appointment letter, teaching contract, or course schedule that shows your name and that you teach?",
   link: ML,
 };
@@ -444,9 +451,6 @@ export const SUBMISSIONS: Submission[] = [
   },
 ];
 
-/** Submissions with a full review or edit screen in the prototype. */
-export const KNOWN_SUBMISSIONS = ["TME-0171", "TME-0172", "TME-0166", "TME-0161", "TME-0157", "TME-0149"];
-
 export interface AdminUser {
   id: string;
   name: string;
@@ -483,7 +487,7 @@ export const USERS: AdminUser[] = [
     history: [
       {
         when: "Oct 17, 2026",
-        what: "Re-verified with her faculty page",
+        what: "Re-verified with the same faculty page",
       },
       {
         when: "Oct 15, 2026",
@@ -596,13 +600,13 @@ export const USERS: AdminUser[] = [
     title: "PhD student",
     role: "Instructor",
     status: "review",
-    joined: "Oct 21",
-    last: "Oct 21",
-    ver: "Faculty page, waiting since Oct 21",
+    joined: "Oct 23",
+    last: "Oct 23",
+    ver: "Faculty page, waiting since Oct 23",
     work: "None",
     history: [
       {
-        when: "Oct 21, 2026",
+        when: "Oct 23, 2026",
         what: "Applied with a faculty page",
       },
     ],
@@ -617,10 +621,14 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "review",
     joined: "Oct 3",
-    last: "Yesterday",
+    last: "Today",
     ver: "Faculty page, 2nd request",
     work: "None",
     history: [
+      {
+        when: "Today",
+        what: "Sent the same page again",
+      },
       {
         when: "Oct 3, 2026",
         what: "Asked for a different link",
@@ -641,12 +649,12 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "review",
     joined: "Oct 12",
-    last: "Oct 21",
-    ver: "Document, waiting since Oct 21",
+    last: "Oct 23",
+    ver: "Document, waiting since Oct 23",
     work: "None",
     history: [
       {
-        when: "Oct 21, 2026",
+        when: "Oct 23, 2026",
         what: "Uploaded a document",
       },
       {
@@ -813,7 +821,7 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "verified",
     joined: "May 2025",
-    last: "Oct 17",
+    last: "Oct 22",
     ver: "Faculty page, until May 6, 2027",
     work: "1 resource",
     history: [
@@ -833,7 +841,7 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "verified",
     joined: "Jan 2025",
-    last: "Oct 11",
+    last: "Oct 16",
     ver: "Document, until Jan 20, 2027",
     work: "1 resource",
     history: [
@@ -853,7 +861,7 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "verified",
     joined: "Jun 2025",
-    last: "Oct 6",
+    last: "Oct 20",
     ver: "Faculty page, until Jun 2, 2027",
     work: "1 resource",
     history: [
@@ -893,7 +901,7 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "verified",
     joined: "Feb 2025",
-    last: "Oct 1",
+    last: "Today",
     ver: "Faculty page, until Feb 14, 2027",
     work: "1 resource",
     history: [
@@ -913,9 +921,9 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "verified",
     joined: "Aug 2025",
-    last: "Oct 22",
+    last: "Today",
     ver: "Faculty page, until Aug 30, 2027",
-    work: "3 course reports",
+    work: "1 resource in review, 3 course reports",
     history: [
       {
         when: "Aug 2025",
@@ -933,9 +941,9 @@ export const USERS: AdminUser[] = [
     role: "Instructor",
     status: "verified",
     joined: "Sep 2025",
-    last: "Oct 13",
+    last: "Oct 19",
     ver: "Faculty page, until Sep 8, 2027",
-    work: "1 course report",
+    work: "1 resource in review, 1 course report",
     history: [
       {
         when: "Sep 2025",

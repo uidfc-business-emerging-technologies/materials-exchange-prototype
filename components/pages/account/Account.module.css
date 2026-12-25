@@ -113,9 +113,14 @@
 
 .profileGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 18px 20px;
   margin-top: 18px;
+}
+
+/* The faculty page address is the longest, so it gets a row to itself. */
+.wideField {
+  grid-column: 1 / -1;
 }
 
 .profileFoot {
