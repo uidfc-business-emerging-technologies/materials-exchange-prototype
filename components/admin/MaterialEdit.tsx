@@ -1,8 +1,9 @@
 "use client";
 
 import { Check, RefreshCw, Shuffle, Trash2, TriangleAlert, Upload, UserPlus } from "lucide-react";
-import { useMemo } from "react";
-import { byId, detailFor, disciplines, filterDefs, resourceHref, type DisciplineKey, type LicenseName } from "@/lib/data";
+import { useCatalog, type CatalogEntry, type MaterialPatch } from "@/lib/catalog";
+import { disciplines, filterDefs, resourceHref, type DisciplineKey, type LicenseName } from "@/lib/data";
+import { placeholderCover } from "@/lib/covers";
 import { useDemo } from "@/lib/demo";
 import { StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -11,10 +12,11 @@ import { errorFor, type FormError } from "@/components/ui/ErrorSummary";
 import { infoToast } from "@/components/ui/overlays";
 import { hasMaterialImage } from "@/components/site/Illustration";
 import { MaterialCover } from "@/components/site/MaterialCover";
-import { useCollection } from "./AdminCollection";
-import { coverSeed, MAT_STATUS, materialsSeed, type Material } from "./Collections";
+import { AdminNotFound } from "./AdminNotFound";
+import { MAT_STATUS, useMaterials, type Material } from "./Collections";
 import { DangerZone, EditHeader, Errors, History, SaveBar, Section, useDeleted, useEditForm } from "./EditParts";
 import { ADMIN_ME } from "./AdminShell";
+import { useSubmissions } from "./queues";
 import p from "./EditParts.module.css";
 import s from "./MaterialEdit.module.css";
 
@@ -36,44 +38,25 @@ interface Form {
 }
 
 const SUMMARY_MAX = 300;
-const opts = (key: string) => (filterDefs.find((f) => f.key === key)?.options || []).map((o) => ({ value: o.label, label: o.label }));
+const opts = (key: string) => (filterDefs.find((f) => f.key === key)?.options || []).map((o) => ({ value: o, label: o }));
 const TYPES = opts("type");
 const LEVELS = opts("level");
 const LICENSES = opts("license") as { value: LicenseName; label: string }[];
 
-/** Summary, level, and class time for the materials that aren't in the public catalog. */
-const MANUAL: Record<string, [string, string, string, DisciplineKey[]]> = {
-  "TME-0171": ["Students review how a controller’s team used a generative AI assistant during the monthly close and decide which uses need new review controls.", "MBA", "90 minutes", ["emtech", "ais"]],
-  "TME-0172": ["Draw a statistical sample of vendor payments in Python and decide which ones to test.", "Graduate", "75 minutes", ["audit", "data"]],
-  "TME-0066": ["Short cases that walk students through pressure, opportunity, and rationalization in real frauds.", "Upper undergraduate", "50 minutes", ["audit"]],
-};
-
-const fileName = (role: string) => {
-  const ext = /dataset|data\b/i.test(role) ? ".csv" : /notebook/i.test(role) ? ".ipynb" : /workbook/i.test(role) ? ".xlsx" : ".pdf";
-  return role.toLowerCase().replace(/[^a-z]+/g, "-").replace(/(^-|-$)/g, "") + ext;
-};
-
-function toForm(m: Material): Form {
-  const r = byId(m.id);
-  const det = detailFor(m.id);
-  const own = det.id === m.id;
-  const man = MANUAL[m.id];
-  const insts = own ? det.authors.map((x) => x.inst) : [];
-  return {
-    title: m.title,
-    summary: m.summary ?? (man ? man[0] : r?.summary || ""),
-    type: m.type,
-    level: m.level ?? (man ? man[1] : r?.level || "Upper undergraduate"),
-    time: m.time ?? (man ? man[2] : r?.time || "75 minutes"),
-    license: m.license,
-    discs: m.discs || (man ? man[3] : [m.d]),
-    status: m.status,
-    featured: !!m.featured,
-    cover: m.cover || 0,
-    authors: m.authorList || m.authors.split(", ").map((name, i) => ({ name, inst: insts[i] || (m.id === "TME-0171" ? "Prairie Lakes College" : "Riverbend State University") })),
-    files: m.files.map((f, i) => ({ role: f.role, name: f.name || (own && det.files[i]?.name) || fileName(f.role), gated: !!f.gated })),
-  };
-}
+const toForm = (m: Material, e: CatalogEntry, cover: number): Form => ({
+  title: m.title,
+  summary: e.r.summary,
+  type: m.type,
+  level: e.r.level,
+  time: e.r.time,
+  license: m.license,
+  discs: e.discs,
+  status: m.status,
+  featured: !!m.featured,
+  cover,
+  authors: e.people.map(({ name, inst }) => ({ name, inst })),
+  files: e.files.map((f) => ({ role: f.role, name: f.name, gated: f.gated })),
+});
 
 function validate(f: Form): FormError[] {
   const e: FormError[] = [];
@@ -87,40 +70,53 @@ function validate(f: Form): FormError[] {
 /** Edit any resource: details, authors, files and who can download them, publishing, and delete. */
 export function MaterialEdit({ id }: { id: string }) {
   const demo = useDemo();
-  const seed = useMemo(() => materialsSeed(), []);
-  const { items, save } = useCollection<Material>("mats", seed);
+  const cat = useCatalog();
+  const { items, save } = useMaterials();
+  const subs = useSubmissions();
+  const entry = cat.get(id);
   const m = items.find((x) => x.id === id);
-  const ed = useEditForm<Form>(demo.ready && m ? toForm(m) : null);
+  const cover = demo.get<Record<string, MaterialPatch>>("edits-mats", {})[id]?.cover || 0;
+  const ed = useEditForm<Form>(demo.ready && m && entry ? toForm(m, entry, cover) : null);
   const deleted = useDeleted();
   const f = ed.form;
 
   if (!demo.ready) return <p className={p.lead}>Loading…</p>;
-  if (!m || !f) return <p className={p.lead}>This material was deleted.</p>;
+  if (entry?.status === "declined") return <AdminNotFound title="This submission was declined" lead="There’s nothing to edit unless you take back the decision." back={{ href: "/admin/submissions/" + id, label: "Open the review" }} />;
+  if (!m || !f || !entry) return <AdminNotFound title="We can’t find that material" lead="It may have been deleted, or it hasn’t been submitted yet." back={{ href: "/admin/materials", label: "Go to materials" }} />;
 
   const errors = ed.tried ? validate(f) : [];
   const err = (k: string) => errorFor(errors, k);
   const setAuthor = (i: number, patch: Partial<Form["authors"][number]>) => ed.set("authors", f.authors.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setFile = (i: number, patch: Partial<Form["files"][number]>) => ed.set("files", f.files.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const coverD = f.discs[0] || m.d;
   const labels = f.discs.map((k) => disciplines.find((d) => d.d === k)?.label).filter(Boolean);
-  const open = f.status === "inreview" ? { href: "/admin/submissions/" + m.id, label: "Open the review" } : { href: resourceHref(m.id), label: "Open resource page" };
+  // Something in review is either published or stays there; something published can only be taken down.
+  const statuses: Status[] = m.status === "inreview" ? ["inreview", "published"] : ["published", "unpublished"];
+  const open = m.status === "inreview" ? { href: "/admin/submissions/" + m.id, label: "Open the review" } : { href: resourceHref(m.id), label: "Open resource page" };
 
   const onSave = () =>
     ed.trySave(validate(f), () => {
-      const authors = f.authors.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), inst: x.inst.trim() }));
+      const authors = f.authors
+        .filter((x) => x.name.trim())
+        .map((x) => ({ name: x.name.trim(), inst: x.inst.trim(), title: entry.people.find((y) => y.name === x.name.trim())?.title }));
+      const { authors: _, ...fields } = f;
+      const publishing = m.status === "inreview" && f.status === "published";
+      const sub = subs.items.find((x) => x.id === m.id);
+      const line = { when: "Today", what: (publishing ? "Approved and published" : f.status !== m.status ? (f.status === "published" ? "Published again" : "Unpublished") : "Edited") + " (" + ADMIN_ME.name + ")" };
+      // Publishing from here is the same decision as approving it in the review.
+      if (publishing) subs.save({ [m.id]: { status: "published", wait: "Decided today", history: [line, ...(sub?.history || [])] } });
       save({
         [m.id]: {
-          ...f,
+          ...fields,
           title: f.title.trim(),
           summary: f.summary.trim(),
+          status: publishing ? undefined : f.status,
           featured: f.status === "published" && f.featured,
-          d: coverD,
+          d: f.discs.includes(m.d) ? m.d : f.discs[0],
           discipline: labels.join(", "),
-          authors: authors.map((x) => x.name).join(", "),
           authorList: authors,
           updated: "Oct 23, 2026",
-          history: [{ when: "Today", what: "Edited (" + ADMIN_ME.name + ")" }, ...m.history],
-        },
+          history: [line, ...m.history],
+        } as Partial<Material>,
       });
     });
 
@@ -133,7 +129,7 @@ export function MaterialEdit({ id }: { id: string }) {
         title={m.title}
         badge={<StatusBadge status={MAT_STATUS[f.status]} />}
         sub={f.type + " · " + f.authors.map((x) => x.name).filter(Boolean).join(", ")}
-        lead={<MaterialCover id={m.id} seed={coverSeed(m)} className={s.headCover} sizes="80px" />}
+        lead={<MaterialCover id={m.id} placeholder={m.placeholder} className={s.headCover} sizes="80px" />}
         open={open}
       />
       <Errors errors={errors} />
@@ -264,11 +260,11 @@ export function MaterialEdit({ id }: { id: string }) {
           layout="row"
           value={f.status}
           onValueChange={(v) => ed.set("status", v)}
-          options={(Object.keys(MAT_STATUS) as Status[]).map((k) => ({ value: k, label: MAT_STATUS[k] }))}
+          options={statuses.map((k) => ({ value: k, label: MAT_STATUS[k] }))}
         />
         {f.status === "published" ? <Switch className={s.feature} checked={f.featured} onCheckedChange={(v) => ed.set("featured", v)} label="Feature on the home page" /> : null}
         <div className={s.coverRow}>
-          <MaterialCover id={m.id} seed={coverSeed({ id: m.id, cover: f.cover })} className={s.cover} sizes="180px" />
+          <MaterialCover id={m.id} placeholder={f.cover ? placeholderCover(m.id + "-" + f.cover) : m.placeholder} className={s.cover} sizes="180px" />
           <div>
             <p className={s.coverTitle}>Cover</p>
             {hasMaterialImage(m.id) ? (
@@ -294,7 +290,7 @@ export function MaterialEdit({ id }: { id: string }) {
         button="Delete resource"
         word={m.id}
         onDelete={() => {
-          save({ [m.id]: { deleted: true } });
+          save({ [m.id]: { deleted: true } as Partial<Material> });
           deleted("/admin/materials", m.title + " deleted");
         }}
       />

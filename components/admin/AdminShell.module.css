@@ -162,7 +162,7 @@
   padding: 28px 32px 48px;
 }
 
-/* Admin screens are designed for desktop; on narrow screens the sidebar becomes a top bar. */
+/* On a narrow screen the sidebar becomes a top bar: the name and View as, then links that scroll sideways. */
 @media (max-width: 899px) {
   .shell {
     flex-direction: column;
@@ -172,14 +172,45 @@
     position: static;
     width: 100%;
     height: auto;
-    gap: 12px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 16px 0;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+    overflow: visible;
+  }
+
+  .brand {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
   }
 
   .nav {
+    position: relative;
+    order: 3;
+    flex: none;
     flex-direction: row;
-    flex-wrap: wrap;
+    width: calc(100% + 32px);
+    margin: 0 -16px;
+    padding: 0 16px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navLink {
+    flex: none;
+  }
+
+  .count {
+    margin-left: 0;
   }
 
   .role {

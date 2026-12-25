@@ -87,6 +87,7 @@
 
 /* ---------- Table ---------- */
 .tableWrap {
+  position: relative;
   margin-top: 16px;
   overflow-x: auto;
 }
@@ -143,6 +144,51 @@
 .cellLink:hover {
   color: var(--action);
   text-decoration: underline;
+}
+
+/* On a phone each row stacks, with its column headings inside it, so nothing scrolls sideways. */
+@media (max-width: 760px) {
+  .stackTable,
+  .stackTable tbody {
+    display: block;
+  }
+
+  .stackTable thead {
+    display: none;
+  }
+
+  .stackTable tr {
+    display: block;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stackTable tr:first-child {
+    border-top: 1px solid var(--border);
+  }
+
+  .stackTable tr td {
+    position: relative;
+    display: block;
+    padding: 5px 0;
+    border-bottom: 0;
+    text-align: left !important;
+  }
+
+  .stackTable tr td[data-label] {
+    min-height: 32px;
+    padding-left: 116px;
+  }
+
+  .stackTable td[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    top: 6px;
+    left: 0;
+    width: 108px;
+    font-size: 14px;
+    color: var(--text-3);
+  }
 }
 
 /* A person in a table cell: their photo circle (or initials), then name and email. */
@@ -254,6 +300,7 @@
 
 .pages {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -341,6 +388,11 @@
   margin: 0;
   padding: 11px 12px 11px 0;
   border-bottom: 1px solid var(--border-soft);
+}
+
+.kv dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .kv dt {
@@ -485,10 +537,43 @@
   margin-top: 16px;
 }
 
-.keys {
+.second {
+  margin-top: 8px;
+}
+
+/* Narrow screens only: goes to the decision, which is below the details there. */
+.jump {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
   margin-top: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--action);
+}
+
+.missing {
+  max-width: 520px;
+  padding: 32px 0;
+}
+
+.missing > a {
+  margin-top: 20px;
+}
+
+.keys {
+  margin-top: 16px;
   font-size: 13.5px;
-  color: var(--text-4);
+  color: var(--text-3);
+}
+
+/* Nothing to press shortcuts with on a phone. */
+@media (hover: none) and (pointer: coarse) {
+  .kbd,
+  .keySwitch {
+    display: none;
+  }
 }
 
 .done {
@@ -523,4 +608,48 @@
 .reviewBtn:hover {
   background: var(--navy);
   border-color: var(--navy);
+}
+
+@media (max-width: 899px) {
+  /* The decision comes after everything there is to read, with a link to it at the top. */
+  .jump {
+    display: inline-flex;
+  }
+
+  .detailAside {
+    position: static;
+    flex: 1 1 100%;
+    padding: 24px 0 0;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .search {
+    max-width: none;
+  }
+
+  .pages {
+    gap: 2px;
+  }
+
+  .kv {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .kv dt {
+    grid-column: 1 / -1;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .kv dt + dd {
+    padding-top: 2px;
+  }
+
+  .history li {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
 }

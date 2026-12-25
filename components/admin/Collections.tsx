@@ -26,34 +26,51 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { allResources, authorHref, detailFor, resourceHref, updatedOn, type DisciplineKey, type LicenseName } from "@/lib/data";
-import { ADMIN_ID, KNOWN_SUBMISSIONS, SUBMISSIONS, USERS, type AdminUser, type Submission } from "@/lib/admin-data";
+import { useMemo } from "react";
+import { buildCatalog, useCatalog, type CatalogEntry, type MaterialPatch } from "@/lib/catalog";
+import { authorHref, hasAuthorPage, resourceHref, TODAY, updatedOn, type DisciplineKey, type LicenseName } from "@/lib/data";
+import { useDemo } from "@/lib/demo";
+import { ADMIN_ID, SUBMISSIONS, USERS, type AdminUser, type Submission } from "@/lib/admin-data";
 import { Badge, StatusBadge, type Tone } from "@/components/ui/Badge";
 import { AuthorAvatar } from "@/components/site/AuthorAvatar";
 import { MaterialCover } from "@/components/site/MaterialCover";
 import { AdminCollection, type ActionSpec } from "./AdminCollection";
+import { merged, useCollection, useSubmissions, type SubmissionPatch } from "./queues";
 import a from "./admin.module.css";
 
-const Thumb = ({ d, id, seed }: { d: DisciplineKey; id: string; seed?: string }) => <MaterialCover id={id} seed={seed} className={a.thumb} sizes="48px" />;
+const Thumb = ({ id, placeholder }: { id: string; placeholder?: string }) => <MaterialCover id={id} placeholder={placeholder} className={a.thumb} sizes="48px" />;
 
 // ---------- Submissions ----------
 
 const SUB_STATUS: Record<Submission["status"], "Needs review" | "Changes requested" | "Approved" | "Declined"> = { waiting: "Needs review", changes: "Changes requested", published: "Approved", declined: "Declined" };
+/** "Oct 22, 11:20 AM" or "Today, 2:05 PM" as a number, for sorting. */
+const sentAt = (when: string) => (/^Today/.test(when) ? Date.UTC(2026, 9, 24) : Date.parse(when.replace(/^(\w+ \d+)/, "$1, 2026")) || 0);
 const reviewHref = (x: { id: string }) => "/admin/submissions/" + x.id;
 
+export const DECLINE_REASONS = ["Not teaching material", "Contains personal data that can't be removed", "Rights to share are unclear", "Duplicate of an existing resource"];
+/** Each reason as the end of "We can't publish it because". */
+export const BECAUSE: Record<string, string> = {
+  "Not teaching material": "it isn't teaching material",
+  "Contains personal data that can't be removed": "it contains personal data that can't be removed",
+  "Rights to share are unclear": "it isn't clear that you have the right to share it",
+  "Duplicate of an existing resource": "it's a duplicate of a material that's already here",
+};
+
 const SUB_ACTIONS: Record<string, ActionSpec<Submission>> = {
-  approve: { label: "Approve and publish…", bulk: "Approve…", Icon: CircleCheck, ok: (x) => x.status === "waiting", confirm: true, email: "sub-published", button: "Approve and publish", title: (L) => "Approve " + (L.length === 1 ? L[0].title : L.length + " submissions") + "?", body: (L) => (L.length === 1 ? "It" : "They") + " go live in Browse and search right away." + (L.some((x) => x.flags.length) ? " Some have open flags, which stay visible to the authors." : ""), patch: { status: "published", wait: "Decided today" }, what: "Approved", done: (n) => (n === 1 ? "Approved and published" : n + " submissions approved") },
-  changes: { label: "Request changes…", Icon: Pencil, ok: (x) => x.status === "waiting", confirm: true, note: "What should the authors change?", email: "sub-changes", button: "Send request", title: (L) => "Request changes to " + L[0].title + "?", body: () => "It stays in review until the authors send an update.", patch: { status: "changes", wait: "Waiting on the author since today" }, what: "Changes requested", done: () => "Change request sent" },
+  approve: { label: "Approve and publish…", bulk: "Approve…", Icon: CircleCheck, ok: (x) => x.status === "waiting", confirm: true, email: "sub-published", button: "Approve and publish", title: (L) => "Approve " + (L.length === 1 ? L[0].title : L.length + " submissions") + "?", body: (L) => (L.length === 1 ? "It goes" : "They go") + " live in Browse and search right away." + (L.some((x) => x.flags.length) ? " Some have open flags, which stay visible to the authors." : ""), patch: { status: "published", wait: "Decided today" }, what: "Approved", done: (n) => (n === 1 ? "Approved and published" : n + " submissions approved") },
+  changes: { label: "Request changes…", Icon: Pencil, ok: (x) => x.status === "waiting", confirm: true, note: "What should the authors change?", email: "sub-changes", button: "Send request", title: (L) => "Request changes to " + L[0].title + "?", body: () => "It stays in review until the authors send an update.", patch: { status: "changes", wait: "Waiting on the author since today" }, extra: (_, { note }) => ({ message: note }) as SubmissionPatch, what: "Changes requested", done: () => "Change request sent" },
   remind: { label: "Remind the authors", bulk: "Remind authors", Icon: Bell, ok: (x) => x.status === "changes", what: "Reminder sent to the authors", done: (n) => (n === 1 ? "Reminder sent" : n + " reminders sent") },
-  decline: { label: "Decline…", bulk: "Decline…", Icon: CircleX, danger: true, ok: (x) => x.status === "waiting", confirm: true, reasons: ["Not teaching material", "Contains personal data that can’t be removed", "Rights to share are unclear", "Duplicate of an existing resource"], email: "sub-declined", button: "Decline", title: (L) => "Decline " + (L.length === 1 ? L[0].title : L.length + " submissions") + "?", body: () => "It won’t be published. The files stay in the authors’ drafts.", patch: { status: "declined", wait: "Decided today" }, what: "Declined", done: (n) => (n === 1 ? "Declined" : n + " submissions declined") },
+  decline: { label: "Decline…", bulk: "Decline…", Icon: CircleX, danger: true, ok: (x) => x.status === "waiting", confirm: true, reasons: DECLINE_REASONS, email: "sub-declined", button: "Decline", title: (L) => "Decline " + (L.length === 1 ? L[0].title : L.length + " submissions") + "?", body: () => "It won’t be published. The files stay in the authors’ drafts.", patch: { status: "declined", wait: "Decided today" }, extra: (_, { reason }) => ({ message: "We can't publish it because " + BECAUSE[reason] + "." }) as SubmissionPatch, what: "Declined", done: (n) => (n === 1 ? "Declined" : n + " submissions declined") },
 };
 
 /** 6.10 Submissions: new and updated materials waiting for a decision, plus recent decisions. */
 export function SubmissionsTable() {
+  const cat = useCatalog();
+  const { items, save } = useSubmissions();
   return (
     <AdminCollection<Submission>
-      storageKey="subs"
-      seed={SUBMISSIONS}
+      items={items}
+      save={save}
       title="Submissions"
       lead="New and updated materials waiting for a decision, plus recent decisions. Use the menu on each row for actions and details."
       countLine={(items) => items.filter((x) => x.status === "waiting").length + " need review"}
@@ -72,9 +89,10 @@ export function SubmissionsTable() {
           key: "sub",
           header: "Submission",
           Icon: BookOpen,
+          sort: (x) => x.title,
           render: (x) => (
             <div className={a.withThumb}>
-              <Thumb d={x.d} id={x.id} />
+              <Thumb id={x.id} placeholder={cat.pending(x.id)?.r.placeholder} />
               <div>
                 <Link href={reviewHref(x)} className={a.cellLink}>
                   {x.title}
@@ -90,11 +108,12 @@ export function SubmissionsTable() {
             </div>
           ),
         },
-        { key: "when", header: "Submitted", Icon: Clock, render: (x) => <>{x.when}<span className={x.status === "waiting" ? a.cellInfo : a.cellSub}>{x.wait}</span></> },
+        { key: "when", header: "Submitted", Icon: Clock, sort: (x) => sentAt(x.when), desc: true, render: (x) => <>{x.when}<span className={x.status === "waiting" ? a.cellInfo : a.cellSub}>{x.wait}</span></> },
         {
           key: "status",
           header: "Status",
           Icon: Clock,
+          sort: (x) => ["waiting", "changes", "published", "declined"].indexOf(x.status),
           render: (x) => (
             <div className={a.stack}>
               <StatusBadge status={SUB_STATUS[x.status]} />
@@ -109,7 +128,7 @@ export function SubmissionsTable() {
       actions={SUB_ACTIONS}
       bulkKeys={["approve", "remind", "decline"]}
       menu={(x) => [
-        [{ details: true }, { link: reviewHref(x), label: "Open the review", Icon: Inbox }, ...(KNOWN_SUBMISSIONS.includes(x.id) ? [{ link: "/admin/materials/" + x.id, label: "Edit material", Icon: Pencil }] : [])],
+        [{ details: true }, { link: reviewHref(x), label: "Open the review", Icon: Inbox }, ...(x.status === "declined" ? [] : [{ link: "/admin/materials/" + x.id, label: "Edit material", Icon: Pencil }])],
         [{ action: "approve" }, { action: "changes" }, { action: "remind" }],
         [{ action: "decline" }],
       ]}
@@ -128,7 +147,7 @@ export function SubmissionsTable() {
         checks: x.flags.length ? x.flags.map((t) => ({ text: t, tone: "warn" as const })) : [{ text: "No flags. Files passed the automatic checks.", tone: "ok" as const }],
         history: x.history,
         open: { href: reviewHref(x), label: "Open the review" },
-        edit: KNOWN_SUBMISSIONS.includes(x.id) ? "/admin/materials/" + x.id : undefined,
+        edit: x.status === "declined" ? undefined : "/admin/materials/" + x.id,
       })}
       emailLine="The authors get an email."
       rowName={(x) => x.title}
@@ -153,32 +172,64 @@ export interface Material {
   files: { role: string; gated: boolean; name?: string }[];
   featured: boolean;
   history: { when: string; what: string }[];
-  /** Set once an admin edits the material. */
-  summary?: string;
-  level?: string;
-  time?: string;
-  discs?: DisciplineKey[];
-  authorList?: { name: string; inst: string }[];
-  /** Cover shuffles; 0 is the original arrangement. */
-  cover?: number;
+  placeholder?: string;
 }
-
-export const coverSeed = (m: { id: string; cover?: number }) => m.id + (m.cover ? "-" + m.cover : "");
 
 /** "Oct 30" for a date in 2026. */
 const fmtDay = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const updatedAt = (updated: string) => Date.parse(updated.replace(/^(\w+) (\d{4})$/, "$1 1, $2")) || 0;
 
-export function materialsSeed(): Material[] {
-  const files = (id: string) => detailFor(id).files.map((f) => ({ role: f.role, gated: !!f.gated }));
-  const out: Material[] = allResources().map((r) => {
-    const d = detailFor(r.id);
-    const on = updatedOn(r);
-    return { id: r.id, d: r.d, title: r.title, type: r.type, discipline: r.discipline, authors: r.authors, status: "published", downloads: d.downloads, courses: d.courses, updated: fmtDay(on) + ", 2026", license: r.license, files: files(r.id), featured: ["TME-0166", "TME-0161", "TME-0157"].includes(r.id), history: [{ when: fmtDay(on), what: "Published" }] };
-  });
-  out.push({ id: "TME-0171", d: "emtech", title: "Generative AI in the Monthly Close", type: "Case", discipline: "Emerging technology, Accounting information systems", authors: "Elena Fischer, Sam Ortega", status: "inreview", downloads: 0, courses: 0, updated: "Oct 22, 2026", license: "CC BY 4.0", files: files("TME-0171"), featured: false, history: [{ when: "Oct 22", what: "Resubmitted with a new exhibit" }, { when: "Oct 14", what: "Changes requested by Jamie Morales" }] });
-  out.push({ id: "TME-0172", d: "audit", title: "Sampling Vendor Payments in Python", type: "Data exercise", discipline: "Audit and analytics", authors: "Priya Raman", status: "inreview", downloads: 0, courses: 0, updated: "Oct 15, 2026", license: "CC BY-NC 4.0", files: [{ role: "Instructions", gated: false }, { role: "Vendor payments dataset", gated: false }, { role: "Solution notebook", gated: true }], featured: false, history: [{ when: "Oct 15", what: "Submitted" }] });
-  out.push({ id: "TME-0066", d: "audit", title: "Fraud Triangle Mini-Cases", type: "Teaching module", discipline: "Audit", authors: "Priya Raman", status: "unpublished", downloads: 143, courses: 3, updated: "Aug 2026", license: "CC BY 4.0", files: [{ role: "Module guide", gated: false }, { role: "Teaching note", gated: true }], featured: false, history: [{ when: "Aug 2026", what: "Unpublished by the authors" }, { when: "2025", what: "Published" }] });
-  return out;
+type Line = { when: string; what: string };
+/** An edited material's history, with any review decision made since it was edited. */
+const withDecisions = (edited: Line[] | undefined, decided: Line[]) => (edited ? [...decided.filter((l) => !edited.some((x) => x.when === l.when && x.what === l.what)), ...edited] : decided);
+
+/** A material's row, with whatever this browser changed. */
+export function materialRow(e: CatalogEntry, cat: ReturnType<typeof buildCatalog>, patch?: MaterialPatch, decided?: Line[]): Material {
+  const d = cat.detailFrom(e)!;
+  const sub = SUBMISSIONS.find((s) => s.id === e.r.id);
+  const status = e.status === "declined" ? "inreview" : e.status;
+  const day = fmtDay(updatedOn(e.r));
+  const old = e.r.id === "TME-0066";
+  return {
+    id: e.r.id,
+    d: e.r.d,
+    title: e.r.title,
+    type: e.r.type,
+    discipline: e.r.discipline,
+    authors: e.people.map((p) => p.name).join(", "),
+    status,
+    downloads: status === "inreview" ? 0 : d.downloads,
+    courses: status === "inreview" ? 0 : d.courses,
+    updated: patch?.updated || (old ? "Aug 2026" : (sub && status === "inreview" ? sub.when.split(",")[0] : day) + ", 2026"),
+    license: e.r.license,
+    files: e.files.map((f) => ({ role: f.role, gated: f.gated, name: f.name })),
+    featured: e.featured,
+    placeholder: e.r.placeholder,
+    history: withDecisions(
+      patch?.history,
+      decided || (old
+        ? [{ when: "Aug 2026", what: "Unpublished by the authors" }, { when: "2025", what: "Published" }]
+        : sub
+          ? sub.history
+          : e.r.added > 200
+            ? [{ when: "Today", what: status === "published" ? "Published" : "Submitted" }]
+            : [{ when: day, what: "Published" }]),
+    ),
+  };
+}
+
+/** Every material an admin can manage: published, in review, and unpublished. */
+export function useMaterials() {
+  const demo = useDemo();
+  const cat = useCatalog();
+  const { data } = demo;
+  const items = useMemo(() => {
+    const patches = (data["edits-mats"] || {}) as Record<string, MaterialPatch>;
+    const subs = (data["edits-subs"] || {}) as Record<string, SubmissionPatch>;
+    return cat.entries.filter((e) => e.status !== "declined").map((e) => materialRow(e, cat, patches[e.r.id], subs[e.r.id]?.history));
+  }, [cat, data]);
+  const save = (patches: Record<string, Partial<Material>>) => demo.set((now) => ({ "edits-mats": merged(now, "edits-mats", patches as Record<string, MaterialPatch>) }));
+  return { items, save };
 }
 
 export const MAT_STATUS = { published: "Published", inreview: "In review", unpublished: "Unpublished" } as const;
@@ -195,11 +246,11 @@ const MAT_ACTIONS: Record<string, ActionSpec<Material>> = {
 
 /** Every resource on the exchange. */
 export function MaterialsTable() {
-  const seed = materialsSeed();
+  const { items, save } = useMaterials();
   return (
     <AdminCollection<Material>
-      storageKey="mats"
-      seed={seed}
+      items={items}
+      save={save}
       title="Materials"
       lead="Every resource on the exchange. Use the menu on each row for actions and details."
       countLine={(items) => items.length + " resources"}
@@ -217,9 +268,10 @@ export function MaterialsTable() {
           key: "res",
           header: "Resource",
           Icon: BookOpen,
+          sort: (m) => m.title,
           render: (m) => (
             <div className={a.withThumb}>
-              <Thumb d={m.d} id={m.id} seed={coverSeed(m)} />
+              <Thumb id={m.id} placeholder={m.placeholder} />
               <div>
                 <Link href={"/admin/materials/" + m.id} className={a.cellLink}>
                   {m.title}
@@ -235,6 +287,7 @@ export function MaterialsTable() {
           key: "status",
           header: "Status",
           Icon: Clock,
+          sort: (m) => ["inreview", "published", "unpublished"].indexOf(m.status) + (m.featured ? 0 : 0.5),
           render: (m) => (
             <div className={a.stack}>
               <StatusBadge status={MAT_STATUS[m.status]} />
@@ -242,8 +295,8 @@ export function MaterialsTable() {
             </div>
           ),
         },
-        { key: "dl", header: "Downloads", Icon: Download, numeric: true, render: (m) => m.downloads.toLocaleString("en-US") },
-        { key: "upd", header: "Updated", Icon: Clock, render: (m) => m.updated },
+        { key: "dl", header: "Downloads", Icon: Download, numeric: true, sort: (m) => m.downloads, desc: true, render: (m) => m.downloads.toLocaleString("en-US") },
+        { key: "upd", header: "Updated", Icon: Clock, sort: (m) => updatedAt(m.updated), desc: true, render: (m) => m.updated },
       ]}
       actions={MAT_ACTIONS}
       bulkKeys={["feature", "unfeature", "download", "unpub", "repub"]}
@@ -267,7 +320,7 @@ export function MaterialsTable() {
           { k: "License", v: m.license, Icon: FileText },
           { k: "Downloads", v: m.downloads.toLocaleString("en-US"), Icon: Download },
           { k: "Courses", v: String(m.courses), Icon: Users },
-          { k: "Files", v: m.files.map((f) => f.role + (f.gated ? " (verified)" : "")).join(", "), Icon: Folder },
+          { k: "Files", v: m.files.map((f) => f.role + (f.gated ? " (verified instructors only)" : "")).join(", "), Icon: Folder },
         ],
         history: m.history,
         open: { href: matHref(m), label: matOpenLabel(m) },
@@ -305,6 +358,9 @@ export function UserStatus({ u }: { u: AdminUser }) {
   );
 }
 
+/** "Today", "Now", or "Oct 8" as a number, for sorting. */
+const signedIn = (last: string) => (last === "Now" ? TODAY.getTime() + 2 : last === "Today" ? TODAY.getTime() + 1 : Date.parse(last + ", 2026") || 0);
+
 const first = (L: AdminUser[]) => (L.length === 1 ? L[0].name.split(" ")[0] : "them");
 
 const USER_ACTIONS: Record<string, ActionSpec<AdminUser>> = {
@@ -321,10 +377,11 @@ const USER_ACTIONS: Record<string, ActionSpec<AdminUser>> = {
 
 /** Every account: search, filter by verification status, and act on one or many. */
 export function UsersTable() {
+  const { items, save } = useCollection<AdminUser>("users", USERS);
   return (
     <AdminCollection<AdminUser>
-      storageKey="users"
-      seed={USERS}
+      items={items}
+      save={save}
       title="Users"
       lead="Search, filter, or select accounts. Use the menu on each row for actions and details."
       countLine={(items) => items.length + " accounts"}
@@ -344,6 +401,7 @@ export function UsersTable() {
           key: "user",
           header: "User",
           Icon: UserRound,
+          sort: (u) => u.name,
           render: (u) => (
             <span className={a.person}>
               <AuthorAvatar name={u.name} size={36} />
@@ -356,14 +414,14 @@ export function UsersTable() {
             </span>
           ),
         },
-        { key: "inst", header: "Institution", Icon: Building2, render: (u) => u.inst },
-        { key: "status", header: "Status", Icon: Clock, render: (u) => <UserStatus u={u} /> },
-        { key: "last", header: "Last signed in", Icon: LogIn, render: (u) => u.last },
+        { key: "inst", header: "Institution", Icon: Building2, sort: (u) => u.inst, render: (u) => u.inst },
+        { key: "status", header: "Status", Icon: Clock, sort: (u) => USER_STATUS[u.suspended ? "suspended" : u.status].label, render: (u) => <UserStatus u={u} /> },
+        { key: "last", header: "Last signed in", Icon: LogIn, sort: (u) => signedIn(u.last), desc: true, render: (u) => u.last },
       ]}
       actions={USER_ACTIONS}
       bulkKeys={["reset", "remind", "suspend", "restore"]}
       menu={(u) => [
-        [{ details: true }, { link: authorHref(u.name), label: "Open profile", Icon: UserRound }, { link: "/admin/users/" + u.id, label: "Edit", Icon: Pencil }],
+        [{ details: true }, ...(hasAuthorPage(u.name) ? [{ link: authorHref(u.name), label: "Open author page", Icon: UserRound }] : []), { link: "/admin/users/" + u.id, label: "Edit", Icon: Pencil }],
         [{ action: "reset" }, { action: "remind" }, { action: "recheck" }, { action: "mark" }, ...(u.status === "review" ? [{ link: "/admin/verification", label: "Open in verification queue", Icon: BadgeCheck }] : [])],
         [{ action: "admin" }, { action: "unadmin" }, { action: "revoke" }, { action: "suspend" }, { action: "restore" }],
       ]}
@@ -380,7 +438,7 @@ export function UsersTable() {
           { k: "Shared", v: u.work, Icon: BookOpen },
         ],
         history: u.history,
-        open: { href: authorHref(u.name), label: "Open profile" },
+        open: hasAuthorPage(u.name) ? { href: authorHref(u.name), label: "Open author page" } : undefined,
         edit: "/admin/users/" + u.id,
       })}
       emailLine="They get an email."

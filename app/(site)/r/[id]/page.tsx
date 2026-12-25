@@ -1,33 +1,29 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { byId, detailFor, resourceIdFromSlug } from "@/lib/data";
-import { NotFoundView } from "@/components/pages/notfound/NotFoundView";
+import { byId, possibleId, resourceIdFromSlug } from "@/lib/data";
+import { OVERVIEWS } from "@/lib/overviews";
+import { UNLISTED_STATUS } from "@/lib/unlisted";
 import { ResourceView } from "@/components/pages/resource/ResourceView";
 
 type Props = { params: Promise<{ id: string }> };
 
-// TME-0171 is the in-review submission shown to its authors.
-const known = (id: string) => id === "TME-0171" || !!byId(id);
-
-// An old link to a resource its authors unpublished.
-const UNPUBLISHED = "TME-0066";
-
+// Materials that aren't published have a page too: their authors and admins see it, and everyone
+// else gets a notice. The view decides, because what changed in the demo is only in the browser.
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const id = resourceIdFromSlug((await params).id);
-  if (id === UNPUBLISHED) return { title: "No longer available" };
-  if (!known(id)) return { title: "Page not found" };
-  const d = detailFor(id);
-  return { title: d.title, description: d.summary };
+  if (!possibleId(id)) return { title: "Page not found" };
+  const r = byId(id);
+  if (!r) return { title: UNLISTED_STATUS[id] === "unpublished" ? "No longer available" : "Not published yet" };
+  return { title: r.title, description: r.summary };
 }
 
 export default async function ResourcePage({ params }: Props) {
   const id = resourceIdFromSlug((await params).id);
-  if (id === UNPUBLISHED) return <NotFoundView kind="unpublished" />;
-  if (!known(id)) notFound();
+  if (!possibleId(id)) notFound();
   return (
     <Suspense>
-      <ResourceView id={id} />
+      <ResourceView id={id} overview={OVERVIEWS[id]} />
     </Suspense>
   );
 }

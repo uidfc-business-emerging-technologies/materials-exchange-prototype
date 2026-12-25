@@ -31,7 +31,8 @@
 }
 
 .filtersButton {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -58,7 +59,7 @@
 }
 
 .sortPhone {
-  flex: 1;
+  flex: 1.5 1 0;
 }
 
 .sortPhone button {
@@ -241,7 +242,6 @@
 /* ---------- Pages: previous and next on the ends, a number per page between them ---------- */
 .pager {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px 12px;
@@ -439,6 +439,31 @@
 
   .filters,
   .toolbarRight {
+    display: none;
+  }
+}
+
+/* Room for the arrows and up to five page numbers on one line, down to a 320px screen. */
+@media (max-width: 480px) {
+  .pager {
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .pagerList {
+    gap: 0;
+  }
+
+  .pagerStep {
+    min-width: 44px;
+    padding: 0 8px;
+  }
+
+  .pagerPage {
+    min-width: 40px;
+  }
+
+  .pagerWord {
     display: none;
   }
 }

@@ -4,11 +4,13 @@ import { Accordion } from "@base-ui/react/accordion";
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { filterDefs, matches, resources, type FilterKey, type Resource } from "@/lib/data";
+import { useCatalog } from "@/lib/catalog";
+import { filterDefs, matches, type FilterKey, type Resource } from "@/lib/data";
 import { useDemo } from "@/lib/demo";
+import { searchScore } from "@/lib/search";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Segmented, Select } from "@/components/ui/controls";
-import { infoToast, Modal } from "@/components/ui/overlays";
+import { Modal } from "@/components/ui/overlays";
 import { DividedGrid } from "@/components/site/DividedGrid";
 import { Illustration } from "@/components/site/Illustration";
 import { PatternCover } from "@/components/site/PatternCover";
@@ -16,10 +18,14 @@ import { ResourceCard, ResourceCardSkeleton } from "@/components/site/ResourceCa
 import styles from "./Browse.module.css";
 
 type Sort = "relevance" | "newest" | "used";
+type View = "list" | "grid";
 type Checked = Record<string, true>;
 
 /** Results per page. */
 const PER_PAGE = 20;
+
+/** A longer filter, like Tools, shows this many options until it's opened. */
+const SHORT_LIST = 5;
 
 const FILTER_KEYS = filterDefs.map((g) => g.key);
 const keyOf = (k: FilterKey, label: string) => k + ":" + label;
@@ -38,12 +44,13 @@ function useIsPhone() {
 
 /*
  * Everything that picks the results lives in the address: the search, the filters (one key per
- * checked option, like ?disc=Audit&disc=Tax), the sort, and the page. So Back and Forward step
+ * checked option, like ?disc=Audit&disc=Tax), the sort, the view, and the page. So Back and Forward step
  * through pages, a material opened from the results comes back to the same results, and a link
  * shows exactly what its sender saw.
  */
 const SORT_KEY = "sort";
 const PAGE_KEY = "page";
+const VIEW_KEY = "view";
 
 /** The page number in the address. Anything that isn't a whole number above 1 means the first page. */
 function pageFromParams(params: URLSearchParams | null): number {
@@ -54,6 +61,12 @@ function pageFromParams(params: URLSearchParams | null): number {
 function sortFromParams(params: URLSearchParams | null): Sort {
   const s = params?.get(SORT_KEY);
   return s === "newest" || s === "used" ? s : "relevance";
+}
+
+/** The view someone picked. Otherwise it depends on the screen: rows where there's room, cards on a phone. */
+function viewFromParams(params: URLSearchParams | null): View | null {
+  const v = params?.get(VIEW_KEY);
+  return v === "list" || v === "grid" ? v : null;
 }
 
 function checkedFromParams(params: URLSearchParams | null): Checked {
@@ -67,14 +80,14 @@ function checkedFromParams(params: URLSearchParams | null): Checked {
  * address, and writes the filters in the order they're listed, so the same choices always make the
  * same address. The defaults (relevance, page 1) are left out.
  */
-function browseQuery(params: URLSearchParams | null, next: { checked: Checked; sort: Sort; page: number }) {
+function browseQuery(params: URLSearchParams | null, next: { checked: Checked; sort: Sort; view: View | null; page: number }) {
   const out = new URLSearchParams();
-  const own = new Set<string>([...FILTER_KEYS, SORT_KEY, PAGE_KEY]);
+  const own = new Set<string>([...FILTER_KEYS, SORT_KEY, VIEW_KEY, PAGE_KEY]);
   params?.forEach((v, k) => {
     if (!own.has(k)) out.append(k, v);
   });
   filterDefs.forEach((g) => {
-    const listed = g.options.map((o) => o.label);
+    const listed = g.options;
     const at = (label: string) => (listed.indexOf(label) + 1 || listed.length + 1);
     Object.keys(next.checked)
       .filter((k) => k.startsWith(g.key + ":"))
@@ -83,31 +96,19 @@ function browseQuery(params: URLSearchParams | null, next: { checked: Checked; s
       .forEach((label) => out.append(g.key, label));
   });
   if (next.sort !== "relevance") out.set(SORT_KEY, next.sort);
+  if (next.view) out.set(VIEW_KEY, next.view);
   if (next.page > 1) out.set(PAGE_KEY, String(next.page));
   const qs = out.toString();
   return qs ? "?" + qs : "";
-}
-
-function scorer(query: string) {
-  const words = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w.length > 2)
-    .map((w) => w.replace(/s$/, ""));
-  return (r: Resource) => {
-    if (!words.length) return 1;
-    const hay = [r.title, r.summary, r.discipline, r.type, r.tools.join(" "), r.authors, r.level].join(" ").toLowerCase();
-    return words.filter((w) => hay.indexOf(w) > -1).length;
-  };
 }
 
 /** Previous and next, with a button for every page between them. */
 function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
   return (
     <nav aria-label="Pages" className={styles.pager}>
-      <button type="button" className={styles.pagerStep} disabled={page === 1} onClick={() => onPage(page - 1)}>
+      <button type="button" className={styles.pagerStep} aria-label="Previous page" disabled={page === 1} onClick={() => onPage(page - 1)}>
         <ChevronLeft size={16} aria-hidden />
-        Previous
+        <span className={styles.pagerWord}>Previous</span>
       </button>
       <ol className={styles.pagerList}>
         {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
@@ -119,8 +120,8 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
           </li>
         ))}
       </ol>
-      <button type="button" className={styles.pagerStep} disabled={page === pages} onClick={() => onPage(page + 1)}>
-        Next
+      <button type="button" className={styles.pagerStep} aria-label="Next page" disabled={page === pages} onClick={() => onPage(page + 1)}>
+        <span className={styles.pagerWord}>Next</span>
         <ChevronRight size={16} aria-hidden />
       </button>
     </nav>
@@ -137,6 +138,7 @@ export function BrowseView() {
   const router = useRouter();
   const pathname = usePathname();
   const { auth } = useDemo();
+  const { published } = useCatalog();
   const phone = useIsPhone();
   const query = params?.get("q") || "";
   const paramKey = params?.toString() || "";
@@ -144,7 +146,9 @@ export function BrowseView() {
   const checked = useMemo(() => checkedFromParams(params), [paramKey]);
   const sort = sortFromParams(params);
   const page = pageFromParams(params);
-  const [view, setView] = useState<"list" | "grid">("list");
+  const picked = viewFromParams(params);
+  const view = picked || (phone ? "grid" : "list");
+  const [openGroups, setOpenGroups] = useState<Partial<Record<FilterKey, boolean>>>({});
   const [sheet, setSheet] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -168,8 +172,8 @@ export function BrowseView() {
    * changes, through the browser's own history, so the results update at once without asking the
    * server for the page again.
    */
-  const go = (next: { checked?: Checked; sort?: Sort; page?: number }, mode: "push" | "replace") => {
-    const href = pathname + browseQuery(params, { checked, sort, page, ...next });
+  const go = (next: { checked?: Checked; sort?: Sort; view?: View; page?: number }, mode: "push" | "replace") => {
+    const href = pathname + browseQuery(params, { checked, sort, view: picked, page, ...next });
     if (mode === "push") window.history.pushState(null, "", href);
     else window.history.replaceState(null, "", href);
   };
@@ -188,13 +192,14 @@ export function BrowseView() {
   }, [paramKey]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const score = useMemo(() => scorer(query), [query]);
-  const groups = filterDefs.map((g) => ({ ...g, active: g.options.filter((o) => checked[keyOf(g.key, o.label)]).map((o) => o.label) }));
+  const scores = useMemo(() => new Map(published.map((r) => [r.id, searchScore(r, query)])), [published, query]);
+  const score = (r: Resource) => scores.get(r.id) || 0;
+  const groups = filterDefs.map((g) => ({ ...g, active: g.options.filter((label) => checked[keyOf(g.key, label)]) }));
   const pass = (r: Resource, skip?: FilterKey) => groups.every((g) => g.key === skip || !g.active.length || g.active.some((l) => matches(r, g.key, l)));
-  const base = resources.filter((r) => score(r) > 0);
+  const base = published.filter((r) => score(r) > 0);
   const results = base
     .filter((r) => pass(r))
-    .sort((a, b) => (sort === "used" ? b.used - a.used : sort === "newest" ? b.added - a.added : score(b) - score(a) || b.used - a.used));
+    .sort((a, b) => (sort === "used" ? b.used - a.used : sort === "newest" ? b.added - a.added : score(b) - score(a) || b.used - a.used || b.added - a.added));
 
   // Any change to filters or sort starts again from the first page.
   const toggle = (k: FilterKey, label: string) => {
@@ -207,12 +212,24 @@ export function BrowseView() {
 
   const filters = groups.map((g) => ({
     ...g,
-    options: g.options.map((o) => ({
-      ...o,
-      on: !!checked[keyOf(g.key, o.label)],
-      count: base.filter((r) => pass(r, g.key) && matches(r, g.key, o.label)).length,
+    options: g.options.map((label) => ({
+      label,
+      on: !!checked[keyOf(g.key, label)],
+      count: base.filter((r) => pass(r, g.key) && matches(r, g.key, label)).length,
     })),
   }));
+  /** A long filter's first options, plus any that are on, until it's opened. */
+  const shortOf = (g: (typeof filters)[number]) => (openGroups[g.key] || g.options.length <= SHORT_LIST + 3 ? g.options : g.options.filter((o, i) => i < SHORT_LIST || o.on));
+  const moreButton = (g: (typeof filters)[number]) => {
+    const hidden = g.options.length - shortOf(g).length;
+    const open = !!openGroups[g.key];
+    if (!hidden && !open) return null;
+    return (
+      <button type="button" className={styles.more} aria-expanded={open} onClick={() => setOpenGroups((s) => ({ ...s, [g.key]: !open }))}>
+        {open ? "Show fewer " + g.title.toLowerCase() : `Show ${hidden} more ${g.title.toLowerCase()}`}
+      </button>
+    );
+  };
   const applied = groups.flatMap((g) => g.active.map((label) => ({ group: g.title, key: g.key, label })));
 
   const n = results.length;
@@ -227,7 +244,7 @@ export function BrowseView() {
   };
   const isEmpty = n === 0 && !loading;
   const heading = query ? (loading ? `Results for “${query}”` : `${n} ${n === 1 ? "result" : "results"} for “${query}”`) : "All materials";
-  const list = view === "list" && !phone;
+  const list = view === "list";
   const locked = auth !== "verified";
 
   const suggestions = isEmpty
@@ -243,9 +260,16 @@ export function BrowseView() {
             return { label: `Remove “${a.label}” to see ${without} ${without === 1 ? "result" : "results"}`, go: () => toggle(a.key, a.label), without };
           })
           .filter((s) => s.without > 0),
-        ...(query ? [{ label: "Show all materials instead", go: () => router.push("/browse"), without: 1 }] : []),
+        ...(query && applied.length ? [{ label: "Show all materials instead", go: () => router.push("/browse"), without: 1 }] : []),
       ]
     : [];
+
+  // What stopped the search from finding anything: the words, the filters, or the two together.
+  const emptyCopy = !query
+    ? { title: "No materials match those filters yet.", lead: "Try removing a filter, or be the first to contribute one." }
+    : applied.length && base.length
+      ? { title: `Nothing for “${query}” matches those filters.`, lead: "Try removing a filter." }
+      : { title: `No materials match “${query}”.`, lead: "Check the spelling, or try fewer or more general words, like a topic, a tool, or an author’s last name." };
 
   const sortSelect = (compact: boolean) => (
     <Select<Sort>
@@ -277,6 +301,15 @@ export function BrowseView() {
           {applied.length ? <span className={styles.filterCount}>{applied.length}</span> : null}
         </button>
         {sortSelect(true)}
+        <Segmented<View>
+          label="View"
+          value={view}
+          onValueChange={(v) => go({ view: v }, "replace")}
+          options={[
+            { value: "list", label: <span className="sr-only">List</span>, icon: <List size={18} aria-hidden /> },
+            { value: "grid", label: <span className="sr-only">Cards</span>, icon: <LayoutGrid size={18} aria-hidden /> },
+          ]}
+        />
       </div>
 
       <div className={styles.layout}>
@@ -291,17 +324,13 @@ export function BrowseView() {
                 {g.title}
               </h3>
               <div className={styles.options}>
-                {g.options.map((o) => (
+                {shortOf(g).map((o) => (
                   <Checkbox key={o.label} checked={o.on} onCheckedChange={() => toggle(g.key, o.label)} trailing={o.count}>
                     {o.label}
                   </Checkbox>
                 ))}
               </div>
-              {g.more ? (
-                <button type="button" className={styles.more} onClick={() => infoToast("The full tools list opens here.")}>
-                  {g.more}
-                </button>
-              ) : null}
+              {moreButton(g)}
             </div>
           ))}
         </aside>
@@ -315,10 +344,10 @@ export function BrowseView() {
               </span>
               <div className={styles.toolbarRight}>
                 {sortSelect(false)}
-                <Segmented
+                <Segmented<View>
                   label="View"
                   value={view}
-                  onValueChange={setView}
+                  onValueChange={(v) => go({ view: v }, "replace")}
                   options={[
                     { value: "list", label: "List", icon: <List size={16} aria-hidden /> },
                     { value: "grid", label: "Grid", icon: <LayoutGrid size={16} aria-hidden /> },
@@ -354,10 +383,10 @@ export function BrowseView() {
             <div className={styles.empty}>
               <PatternCover discipline="other" seed="empty-search" className={styles.emptyCover} cellSize={24} />
               <div className={styles.emptyBody}>
-                <h2 className={styles.emptyTitle}>No materials match those filters yet.</h2>
-                <p className={styles.emptyLead}>Try removing a filter, or be the first to contribute one.</p>
+                <h2 className={styles.emptyTitle}>{emptyCopy.title}</h2>
+                <p className={styles.emptyLead}>{emptyCopy.lead}</p>
                 <div className={styles.emptyActions}>
-                  <Button onClick={clearAll}>Clear filters</Button>
+                  {applied.length ? <Button onClick={clearAll}>Clear filters</Button> : <Button onClick={() => router.push("/browse")}>Show all materials</Button>}
                   <ButtonLink href="/contribute" variant="secondary">
                     Contribute materials
                   </ButtonLink>
@@ -422,11 +451,12 @@ export function BrowseView() {
                   </Accordion.Trigger>
                 </Accordion.Header>
                 <Accordion.Panel className={styles.sheetPanel}>
-                  {g.options.map((o) => (
+                  {shortOf(g).map((o) => (
                     <Checkbox key={o.label} size="md" checked={o.on} onCheckedChange={() => toggle(g.key, o.label)} trailing={o.count}>
                       {o.label}
                     </Checkbox>
                   ))}
+                  {moreButton(g)}
                 </Accordion.Panel>
               </Accordion.Item>
             );

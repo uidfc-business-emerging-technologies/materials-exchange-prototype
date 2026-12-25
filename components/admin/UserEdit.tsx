@@ -1,17 +1,18 @@
 "use client";
 
 import { Info } from "lucide-react";
-import { authorHref } from "@/lib/data";
+import { authorHref, hasAuthorPage } from "@/lib/data";
 import { ADMIN_ID, USERS, type AdminUser } from "@/lib/admin-data";
 import { useDemo } from "@/lib/demo";
 import { Badge } from "@/components/ui/Badge";
 import { RadioCards, Select, TextField } from "@/components/ui/controls";
 import { errorFor, type FormError } from "@/components/ui/ErrorSummary";
 import { AuthorAvatar } from "@/components/site/AuthorAvatar";
-import { useCollection } from "./AdminCollection";
+import { AdminNotFound } from "./AdminNotFound";
 import { USER_STATUS } from "./Collections";
 import { DangerZone, EditHeader, Errors, History, SaveBar, Section, useDeleted, useEditForm } from "./EditParts";
 import { ADMIN_ME } from "./AdminShell";
+import { useCollection } from "./queues";
 import p from "./EditParts.module.css";
 import s from "./UserEdit.module.css";
 
@@ -85,7 +86,7 @@ export function UserEdit({ id }: { id: string }) {
   const f = ed.form;
 
   if (!demo.ready) return <p className={p.lead}>Loading…</p>;
-  if (!u || !f) return <p className={p.lead}>This account was deleted.</p>;
+  if (!u || !f) return <AdminNotFound title="This account was deleted" lead="Its published materials stay up with their author name." back={{ href: "/admin/users", label: "Go to users" }} />;
 
   const self = u.id === ADMIN_ID;
   const errors = ed.tried ? validate(f) : [];
@@ -130,7 +131,7 @@ export function UserEdit({ id }: { id: string }) {
         }
         sub={u.email + " · Joined " + u.joined}
         lead={<AuthorAvatar name={u.name} size={52} className={s.avatar} />}
-        open={{ href: authorHref(u.name), label: "Open profile" }}
+        open={hasAuthorPage(u.name) ? { href: authorHref(u.name), label: "Open author page" } : undefined}
       />
       <Errors errors={errors} />
 

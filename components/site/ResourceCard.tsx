@@ -47,7 +47,7 @@ export function ResourceCard({ resource: r, locked, variant = "grid", headingLev
       <article className={styles.listCard}>
         {/* The title link is the one tab stop and screen reader link; the thumbnail repeats it for the mouse and touch. */}
         <Link href={link} className={styles.listCoverLink} tabIndex={-1} aria-hidden="true">
-          <MaterialCover id={r.id} className={styles.listCover} sizes="(max-width: 640px) 72px, 144px" />
+          <MaterialCover id={r.id} placeholder={r.placeholder} className={styles.listCover} sizes="(max-width: 640px) 72px, 144px" />
         </Link>
         <div className={styles.listBody}>
           <span className={styles.kicker}>
@@ -113,7 +113,7 @@ export function ResourceCard({ resource: r, locked, variant = "grid", headingLev
   const tools = r.tools;
   return (
     <article className={styles.card}>
-      <MaterialCover id={r.id} className={styles.cover} sizes="(max-width: 640px) 100vw, 400px" />
+      <MaterialCover id={r.id} placeholder={r.placeholder} className={styles.cover} sizes="(max-width: 640px) 100vw, 400px" />
       <div className={styles.body}>
         <span className={styles.kicker}>
           <CategoryLine type={r.type} discipline={r.discipline} d={r.d} className={styles.kickerLink} />

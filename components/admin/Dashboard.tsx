@@ -3,16 +3,19 @@
 import { Calendar, Check, CircleAlert, CircleCheck, Clock, Inbox, Mail } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { useCatalog } from "@/lib/catalog";
+import { updatedOn } from "@/lib/data";
 import { useDemo } from "@/lib/demo";
 import { Button } from "@/components/ui/Button";
 import { Segmented, Switch } from "@/components/ui/controls";
 import { ADMIN_ME } from "./AdminShell";
+import { useQueues, waitingLine } from "./queues";
 import a from "./admin.module.css";
 import s from "./Dashboard.module.css";
 
 type Range = "1d" | "1w" | "1m" | "3m" | "1y" | "custom";
 
-const TODAY = new Date(2026, 9, 21);
+const TODAY = new Date(2026, 9, 23);
 const FIRST = new Date(2025, 7, 1);
 const iso = (d: Date) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const parse = (v: string) => {
@@ -93,6 +96,9 @@ const ALERTS = [
 /** Admin dashboard: what's waiting, recent activity, and this admin's email alerts. */
 export function Dashboard() {
   const demo = useDemo();
+  const cat = useCatalog();
+  const q = useQueues();
+  const [nv, ns] = [q.verifications.length, q.submissions.length];
   const alerts = demo.get<Record<string, boolean>>("alerts-jmorales", { digest: true, late: true, weekly: false });
   const [range, setRange] = useState<Range>("1m");
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
@@ -113,6 +119,12 @@ export function Dashboard() {
       ? fmt(to, { weekday: "long", month: "long", day: "numeric", year: "numeric" }) + (iso(to) === iso(TODAY) ? ", so far" : "")
       : fmt(from, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }) + " – " + fmt(to, { month: "short", day: "numeric", year: "numeric" }) + " · " + days + " days";
   const periodLabel = range === "custom" ? rangeText.split(" · ")[0] : LBL[range].toLowerCase();
+  /** What's published now that was added in this period. */
+  const added = cat.published.filter((r) => {
+    const d = updatedOn(r);
+    const day = new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    return day >= from && day <= to;
+  }).length;
   const k = (f: number) => Math.max(0, Math.round(days * f));
 
   const applyCustom = (e: React.FormEvent) => {
@@ -121,7 +133,7 @@ export function Dashboard() {
     const t = parse(draft.to);
     if (!f || !t) return setDateError("Choose a start date and an end date");
     if (f > t) return setDateError("The start date must be on or before the end date");
-    if (t > TODAY) return setDateError("Choose dates up to today, October 21, 2026");
+    if (t > TODAY) return setDateError("Choose dates up to today, " + fmt(TODAY, { month: "long", day: "numeric", year: "numeric" }));
     if (f < FIRST) return setDateError("Choose a start date on or after August 1, 2025");
     setCustom({ ...draft });
     setRange("custom");
@@ -130,8 +142,8 @@ export function Dashboard() {
   };
 
   const tiles = [
-    { label: "Verifications waiting", n: "3", note: "Oldest 37 minutes", Icon: Clock, cls: a.meta, href: "/admin/verification" },
-    { label: "Submissions in review", n: "4", note: "Oldest 1 day, 2 flagged", Icon: Inbox, cls: a.info, href: "/admin/submissions" },
+    { label: "Verifications waiting", n: String(nv), note: nv ? "Oldest " + q.oldestVerification : "All caught up", Icon: Clock, cls: a.meta, href: "/admin/verification" },
+    { label: "Submissions in review", n: String(ns), note: ns ? "Oldest " + q.oldestSubmission + (q.flagged ? ", " + q.flagged + " flagged" : "") : "All caught up", Icon: Inbox, cls: a.info, href: "/admin/submissions" },
     { label: "Within the 2-day promise", n: "100%", note: "Last 30 days, 41 decisions", Icon: CircleCheck, cls: a.ok, href: "/admin/verification" },
   ];
 
@@ -139,7 +151,7 @@ export function Dashboard() {
     <>
       <div className={a.titleRow}>
         <h1 className={a.h1}>Dashboard</h1>
-        <span className={a.meta}>Wednesday, October 21, 2026 · Updated 11:24 AM</span>
+        <span className={a.meta}>{fmt(TODAY, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} · Updated 11:19 AM</span>
       </div>
 
       <ul className={s.tiles}>
@@ -231,7 +243,9 @@ export function Dashboard() {
             </div>
             <div className={s.axis} aria-hidden="true" style={{ gap: out.length > 20 ? 3 : out.length > 12 ? 6 : 14 }}>
               {out.map((b, i) => (
-                <span key={i}>{i % every === 0 ? b.label : ""}</span>
+                <span key={i} data-minor={(i / every) % 2 === 1 || undefined}>
+                  {i % every === 0 ? <span>{b.label}</span> : null}
+                </span>
               ))}
             </div>
             <h3 className={s.h3} style={{ marginTop: 28 }}>
@@ -240,7 +254,7 @@ export function Dashboard() {
             <dl className={s.totals}>
               {[
                 [total.toLocaleString("en-US"), "downloads"],
-                [String(k(0.3)), "new resources"],
+                [String(added), added === 1 ? "new resource" : "new resources"],
                 [String(k(2.1)), "newly verified instructors"],
                 [String(k(1.2)), "course reports"],
               ].map(([n, label]) => (
@@ -277,20 +291,32 @@ export function Dashboard() {
             {digest ? (
               <div className={s.digest}>
                 <p>
-                  <strong>3 verifications and 1 submission waiting</strong>
+                  <strong>{waitingLine(nv, ns) ? waitingLine(nv, ns) + " waiting" : "Nothing is waiting"}</strong>
                   <br />
                   <span className={a.meta}>From Teaching Materials Exchange · Today 8:00 AM</span>
                 </p>
                 <ul>
                   <li>
-                    <Link href="/admin/verification">Verifications: 3 waiting</Link>
-                    <br />
-                    <span className={a.meta}>Oldest 37 minutes. Morgan Blake is on a 2nd request.</span>
+                    <Link href="/admin/verification">Verifications: {nv ? nv + " waiting" : "none waiting"}</Link>
+                    {nv ? (
+                      <>
+                        <br />
+                        <span className={a.meta}>
+                          Oldest {q.oldestVerification}.{q.verifications.filter((x) => x.repeat).map((x) => " " + x.name + " is on a " + x.repeat + ".")}
+                        </span>
+                      </>
+                    ) : null}
                   </li>
                   <li>
-                    <Link href="/admin/submissions">Submissions: 1 resubmitted</Link>
-                    <br />
-                    <span className={a.meta}>Generative AI in the Monthly Close, version 2.</span>
+                    <Link href="/admin/submissions">Submissions: {ns ? ns + " waiting" : "none waiting"}</Link>
+                    {ns ? (
+                      <>
+                        <br />
+                        <span className={a.meta}>
+                          Oldest {q.oldestSubmission}: {q.submissions[0].title}.
+                        </span>
+                      </>
+                    ) : null}
                   </li>
                   <li>Nothing is close to the 2-business-day promise.</li>
                 </ul>

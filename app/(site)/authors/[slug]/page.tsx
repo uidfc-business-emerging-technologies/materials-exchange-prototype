@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { allResources, authorSlug, PEOPLE } from "@/lib/data";
+import { allResources, authorSlug, PEOPLE, unlisted } from "@/lib/data";
 import { AuthorView } from "@/components/pages/author/AuthorView";
 
 type Props = { params: Promise<{ slug: string }> };
 
 function nameFor(slug: string) {
   const names = new Set<string>(Object.values(PEOPLE).map((p) => p.name));
-  allResources().forEach((r) => r.authors.split(", ").forEach((n) => names.add(n)));
+  // Authors of materials in review have a page too, which fills in once something is published.
+  [...allResources(), ...unlisted].forEach((r) => r.authors.split(", ").forEach((n) => names.add(n)));
   return [...names].find((n) => authorSlug(n) === slug);
 }
 

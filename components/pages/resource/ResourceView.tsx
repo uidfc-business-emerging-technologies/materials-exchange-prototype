@@ -26,11 +26,13 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { authorHref, byId, detailFor, LICENSE_LINES, resourceHref, type FileEntry, type ResourceDetail } from "@/lib/data";
+import { useCatalog, type CatalogEntry } from "@/lib/catalog";
+import { copyText } from "@/lib/clipboard";
+import { authorHref, LICENSE_LINES, resourceHref, type FileEntry, type ResourceDetail } from "@/lib/data";
 import { useDemo, type Auth } from "@/lib/demo";
-import { Badge } from "@/components/ui/Badge";
+import { StatusBadge } from "@/components/ui/Badge";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Select, TextField } from "@/components/ui/controls";
 import { DataIcon } from "@/components/ui/DataIcon";
@@ -42,6 +44,7 @@ import { MaterialCover } from "@/components/site/MaterialCover";
 import { DividedGrid } from "@/components/site/DividedGrid";
 import { ResourceCard } from "@/components/site/ResourceCard";
 import { signInHref, verifyHref } from "@/components/site/SiteHeader";
+import { NotFoundView } from "@/components/pages/notfound/NotFoundView";
 import styles from "./Resource.module.css";
 
 type Access = "visitor" | "member" | "review" | "renewal" | "verified" | "author";
@@ -56,6 +59,15 @@ const NOTES: Record<Access, { Icon: typeof Lock; text: string }> = {
   verified: { Icon: BadgeCheck, text: "You're a verified instructor, so every file is available to you." },
   author: { Icon: Info, text: "Each file shows who can download it once this is published." },
 };
+
+/** What someone asked for before signing in: it's done once they're back on the page. */
+interface Intent {
+  key: "saved" | "follow";
+  id: string;
+}
+
+const DONE = { saved: "Saved. Find it in your account.", follow: "We'll email you when there's a new version." };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Usage = Record<string, { dl?: number; courses?: number; reported?: boolean }>;
 type Dialog = null | "used" | "report" | "preview";
@@ -78,18 +90,38 @@ function previewLines(f: FileEntry, page: number) {
   return Array.from({ length: page === 1 ? 12 : 18 }, (_, i) => ({ w: (i % 6 === 5 ? 40 + rnd() * 25 : 88 + rnd() * 12).toFixed(0) + "%", gap: i % 6 === 0 && i ? 10 : 0 }));
 }
 
-export function ResourceView({ id }: { id: string }) {
-  const params = useSearchParams();
+/**
+ * A material's page. Anyone can open a published one. One that's in review shows only to its authors
+ * and to admins; everyone else gets a notice, and so does an old link to one that was unpublished.
+ */
+export function ResourceView({ id, overview }: { id: string; overview?: { about: string[]; objectives: string[] } }) {
+  const demo = useDemo();
+  const cat = useCatalog();
+  const entry = cat.get(id);
+  const res = cat.detail(id, overview);
+  const isAuthor = demo.auth !== "out" && !!entry?.people.some((p) => p.name === demo.me.name);
+  const admin = demo.get("admin", false);
+  const shown = !!entry && (entry.status === "published" || (entry.status !== "unpublished" && (isAuthor || admin)));
+
+  // The tab's title comes from the server, which doesn't know what changed in this browser.
+  const title = !demo.ready ? "" : shown ? entry.r.title : !entry ? "Page not found" : entry.status === "unpublished" ? "No longer available" : "Not published yet";
+  useEffect(() => {
+    if (title) document.title = title + " · Teaching Materials Exchange";
+  }, [title]);
+
+  if (!entry || !res) return demo.ready ? <NotFoundView /> : <div style={{ minHeight: "60vh" }} />;
+  if (!shown) return <NotFoundView kind={entry.status === "unpublished" ? "unpublished" : "review"} entry={entry} />;
+  return <ResourcePage key={res.id} res={res} entry={entry} isAuthor={isAuthor} />;
+}
+
+function ResourcePage({ res, entry, isAuthor }: { res: ResourceDetail; entry: CatalogEntry; isAuthor: boolean }) {
   const router = useRouter();
   const demo = useDemo();
-  const own = !!params?.get("own");
-  const published = !!params?.get("published");
-  const access: Access = own ? "author" : ACCESS_FROM_AUTH[demo.auth];
-  const isAuthor = access === "author";
-  const rid = isAuthor ? "TME-0171" : id;
-  const submitted = rid === "TME-0171" ? demo.get<{ detail?: ResourceDetail } | null>("submitted", null)?.detail : undefined;
-  const res = submitted || detailFor(rid, { published });
-  const here = resourceHref(res.id, { own, published });
+  const cat = useCatalog();
+  const inReview = entry.status !== "published";
+  const access: Access = inReview ? "author" : ACCESS_FROM_AUTH[demo.auth];
+  const here = resourceHref(res.id);
+  const updating = isAuthor && cat.updating(res.id);
 
   const [copied, setCopied] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -100,6 +132,8 @@ export function ResourceView({ id }: { id: string }) {
   const [problem, setProblem] = useState(PROBLEMS[0]);
   const [details, setDetails] = useState("");
   const [courseError, setCourseError] = useState(false);
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState("");
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
 
@@ -108,7 +142,7 @@ export function ResourceView({ id }: { id: string }) {
   const saved = !!demo.get<Record<string, boolean>>("saved", {})[res.id];
   const follow = !!demo.get<Record<string, boolean>>("follow", {})[res.id];
 
-  const canGated = access === "verified" || isAuthor;
+  const canGated = access === "verified" || inReview || isAuthor;
   const unlock: Record<Exclude<Access, "verified" | "author">, { label: string; href: string }> = {
     visitor: { label: "Sign in to verify", href: signInHref(here, { verify: true }) },
     member: { label: "Verify you teach", href: verifyHref(here) },
@@ -116,38 +150,59 @@ export function ResourceView({ id }: { id: string }) {
     renewal: { label: "Re-check to unlock", href: "/verify?state=expired&returnTo=" + encodeURIComponent(here) },
   };
   const unlockAction = canGated ? null : unlock[access as keyof typeof unlock];
-  const note = NOTES[access];
+  const note = isAuthor && !inReview ? { Icon: Info, text: "You're an author, so every file is available to you." } : NOTES[access];
   const reported = !!U.reported;
 
   const others = res.authors.filter((a) => a.name !== demo.me.name).map((a) => a.name);
-  const shareLine = others.length
-    ? "Only you and " + (others.length > 1 ? others.slice(0, -1).join(", ") + " and " + others[others.length - 1] : others[0]) + " can see this page."
-    : "Only you can see this page.";
+  const shareLine = !isAuthor
+    ? "You see this page because you're an admin. Only its authors can see it otherwise."
+    : others.length
+      ? "Only you, your co-author" + (others.length > 1 ? "s, " : ", ") + "and our team can see this page."
+      : "Only you and our team can see this page.";
+  const banner =
+    entry.returned?.kind === "changes"
+      ? { title: "Changes requested.", text: (entry.returned.message ? entry.returned.message + " " : "") + shareLine }
+      : entry.returned?.kind === "declined"
+        ? { title: "Not published.", text: (entry.returned.message ? entry.returned.message + " " : "We didn't publish this submission. ") + shareLine }
+        : { title: "In review.", text: shareLine + (isAuthor ? " A person on our team will check it within 2 business days, and we'll email you when it's published." : "") };
 
   const download = (name: string) => {
     demo.set({ usage: { ...usage, [res.id]: { ...U, dl: (U.dl || 0) + 1 } } });
     toast("Downloading " + name, Download);
   };
 
-  const flip = (key: "saved" | "follow", on: string, off: string) => {
+  const turn = (key: Intent["key"], on: boolean) => {
+    const m = { ...demo.get<Record<string, boolean>>(key, {}) };
+    if (on) m[res.id] = true;
+    else delete m[res.id];
+    return { [key]: m };
+  };
+
+  const flip = (key: Intent["key"], off: string) => {
     if (demo.auth === "out") {
+      demo.set({ intent: { key, id: res.id } satisfies Intent });
       router.push(signInHref(here));
       return;
     }
-    const m = { ...demo.get<Record<string, boolean>>(key, {}) };
-    const next = !m[res.id];
-    if (next) m[res.id] = true;
-    else delete m[res.id];
-    demo.set({ [key]: m });
-    if (next) toast(on);
+    const next = key === "saved" ? !saved : !follow;
+    demo.set(turn(key, next));
+    if (next) toast(DONE[key]);
     else infoToast(off);
   };
 
-  const copy = () => {
-    try {
-      navigator.clipboard?.writeText(res.cite.lead + res.cite.italic + res.cite.tail).catch(() => {});
-    } catch {
-      // Clipboard can be blocked; the citation is still on screen to select.
+  // Back from signing in: finish the Save or Get updates that sent them there.
+  const intent = demo.get<Intent | null>("intent", null);
+  useEffect(() => {
+    if (!demo.ready || demo.auth === "out" || intent?.id !== res.id) return;
+    demo.set({ ...turn(intent.key, true), intent: null });
+    toast(DONE[intent.key]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo.ready, demo.auth, intent?.id]);
+
+  const copy = async () => {
+    if (!(await copyText(res.cite.lead + res.cite.italic + res.cite.tail))) {
+      infoToast("Your browser blocked copying. Select the citation and copy it instead.");
+      return;
     }
     setCopied(true);
     clearTimeout(copyTimer.current);
@@ -160,6 +215,8 @@ export function ResourceView({ id }: { id: string }) {
     setProblem(PROBLEMS[0]);
     setDetails("");
     setCourseError(false);
+    setEmail("");
+    setEmailError("");
     setDialog(d);
   };
 
@@ -177,8 +234,14 @@ export function ResourceView({ id }: { id: string }) {
       toast("Thanks. Added to the course count.");
       return;
     }
+    // Someone who isn't signed in has to say where to write back.
+    const to = demo.auth === "out" ? email.trim() : demo.me.email;
+    if (!EMAIL_RE.test(to)) {
+      setEmailError(to ? "Enter an email address like name@school.edu" : "Enter your email address so we can write back");
+      return;
+    }
     setDialog(null);
-    toast("Thanks. We'll look into it and email you.");
+    toast("Thanks. We'll look into it and write to " + to + ".");
   };
 
   const pvTotal = pvFile ? pageCount(pvFile) : 1;
@@ -188,16 +251,31 @@ export function ResourceView({ id }: { id: string }) {
   return (
     <>
       <div className={styles.top}>
-        {isAuthor ? (
+        {inReview || updating ? (
           <div role="status" className={styles.reviewBanner}>
             <Clock size={20} aria-hidden className={styles.reviewIcon} />
             <p className={styles.reviewText}>
-              <strong>In review.</strong> {shareLine} A person on our team will check it within 2 business days, and we&apos;ll email you when it&apos;s published.
+              {updating ? (
+                <>
+                  <strong>{updating === "waiting" ? "Your update is in review." : updating === "changes" ? "We asked for a change to your update." : "We didn't publish your update."}</strong> {updating === "waiting" ? "" : entry.returned?.message ? entry.returned.message + " " : ""}
+                  This is the version that&apos;s published now.{updating === "waiting" ? " We'll email you when the new one replaces it." : ""}
+                </>
+              ) : (
+                <>
+                  <strong>{banner.title}</strong> {banner.text}
+                </>
+              )}
             </p>
-            <ButtonLink href="/contribute" variant="secondary">
-              <Pencil size={16} aria-hidden />
-              Edit submission
-            </ButtonLink>
+            {isAuthor ? (
+              <ButtonLink href={"/contribute?edit=" + res.id} variant="secondary">
+                <Pencil size={16} aria-hidden />
+                {updating ? "Edit your update" : entry.returned?.kind === "changes" ? "Update submission" : "Edit submission"}
+              </ButtonLink>
+            ) : (
+              <ButtonLink href={"/admin/submissions/" + res.id} variant="secondary">
+                Open the review
+              </ButtonLink>
+            )}
           </div>
         ) : null}
 
@@ -208,18 +286,14 @@ export function ResourceView({ id }: { id: string }) {
             <DisciplineLinks discipline={res.discipline} d={res.d} />
           </span>
         </nav>
-        <MaterialCover id={res.id} placeholder={(res as ResourceDetail & { placeholder?: string }).placeholder} className={styles.cover} sizes="(max-width: 640px) 90vw, 760px" />
+        <MaterialCover id={res.id} placeholder={res.placeholder} className={styles.cover} sizes="(max-width: 640px) 90vw, 760px" />
 
         <div className={styles.titlePanel}>
           <div className={styles.kickerRow}>
             <p className={styles.kicker}>
               <CategoryLine type={res.type} discipline={res.discipline} d={res.d} className={styles.kickerLink} />
             </p>
-            {isAuthor ? (
-              <Badge tone="info" icon={<Clock size={14} aria-hidden />}>
-                In review
-              </Badge>
-            ) : null}
+            {inReview ? <StatusBadge status={entry.returned?.kind === "changes" ? "Changes requested" : entry.returned?.kind === "declined" ? "Declined" : "In review"} /> : null}
           </div>
           <h1 className={styles.h1}>{res.title}</h1>
           <p className={styles.summary}>{res.summary}</p>
@@ -234,13 +308,13 @@ export function ResourceView({ id }: { id: string }) {
               ))}
             </p>
             <p className={styles.meta}>{res.meta}</p>
-            {!isAuthor ? (
+            {!inReview ? (
               <div className={styles.pills}>
-                <button type="button" aria-pressed={saved} className={[styles.pill, saved ? styles.pillOn : ""].join(" ")} onClick={() => flip("saved", "Saved. Find it in your account.", "Removed from saved.")}>
+                <button type="button" aria-pressed={saved} className={[styles.pill, saved ? styles.pillOn : ""].join(" ")} onClick={() => flip("saved", "Removed from saved.")}>
                   {saved ? <BookmarkCheck size={16} aria-hidden /> : <Bookmark size={16} aria-hidden />}
                   {saved ? "Saved" : "Save"}
                 </button>
-                <button type="button" aria-pressed={follow} className={[styles.pill, follow ? styles.pillOn : ""].join(" ")} onClick={() => flip("follow", "We'll email you when there's a new version.", "You won't get updates for this one.")}>
+                <button type="button" aria-pressed={follow} className={[styles.pill, follow ? styles.pillOn : ""].join(" ")} onClick={() => flip("follow", "You won't get updates for this one.")}>
                   {follow ? <BellRing size={16} aria-hidden /> : <Bell size={16} aria-hidden />}
                   {follow ? "Getting updates" : "Get updates"}
                 </button>
@@ -269,7 +343,7 @@ export function ResourceView({ id }: { id: string }) {
               const locked = f.gated && !canGated;
               const tag = locked
                 ? { Icon: Lock, text: "For verified instructors", cls: styles.tagLocked }
-                : isAuthor
+                : inReview
                   ? f.gated
                     ? { Icon: ShieldCheck, text: "Verified instructors only", cls: "" }
                     : { Icon: Globe, text: "Anyone", cls: "" }
@@ -285,7 +359,10 @@ export function ResourceView({ id }: { id: string }) {
                   <div className={styles.fileText}>
                     <span className={[styles.fileRole, locked ? styles.dim : ""].join(" ")}>{f.role}</span>
                     <span className={styles.fileMeta}>
-                      {f.name} · {f.format}, {f.size}
+                      <span className={styles.fileName}>{f.name}</span>
+                      <span>
+                        {f.format}, {f.size}
+                      </span>
                     </span>
                     {tag ? (
                       <span className={[styles.fileTag, tag.cls].join(" ")}>
@@ -293,7 +370,7 @@ export function ResourceView({ id }: { id: string }) {
                         {tag.text}
                       </span>
                     ) : null}
-                    {isAuthor && f.flag ? (
+                    {inReview && f.flag ? (
                       <span className={styles.fileFlag}>
                         <TriangleAlert size={14} aria-hidden />
                         {f.flag}
@@ -328,20 +405,22 @@ export function ResourceView({ id }: { id: string }) {
                 </div>
               );
             })}
-            <div className={styles.filesFoot}>
-              <Button size="lg" block onClick={() => download(canGated ? "all files as a ZIP" : "all public files as a ZIP")}>
-                <Package size={18} aria-hidden />
-                {canGated ? res.allLabel : "Download all public files"}
-              </Button>
-              <span className={styles.allMeta}>{canGated ? res.allMeta : res.publicMeta}</span>
-            </div>
+            {res.files.length ? (
+              <div className={styles.filesFoot}>
+                <Button size="lg" block onClick={() => download(canGated ? "all files as a ZIP" : "all public files as a ZIP")}>
+                  <Package size={18} aria-hidden />
+                  {canGated ? res.allLabel : "Download all public files"}
+                </Button>
+                <span className={styles.allMeta}>{canGated ? res.allMeta : res.publicMeta}</span>
+              </div>
+            ) : null}
           </section>
 
           <section aria-labelledby="use-h" className={styles.usage}>
             <h2 id="use-h" className={styles.usageTitle}>
               In classrooms
             </h2>
-            {isAuthor ? (
+            {inReview ? (
               <p className={styles.usageNote}>Download counts and course reports start when this is published.</p>
             ) : (
               <div className={styles.usageGrid}>
@@ -355,7 +434,13 @@ export function ResourceView({ id }: { id: string }) {
                 </div>
               </div>
             )}
-            {access === "verified" && !reported && !published ? (
+            {isAuthor && !inReview ? (
+              <ButtonLink href={"/contribute?edit=" + res.id} variant="secondary" block className={styles.usedBtn}>
+                <Pencil size={17} aria-hidden />
+                Edit this resource
+              </ButtonLink>
+            ) : null}
+            {access === "verified" && !reported && !isAuthor ? (
               <>
                 <Button variant="secondary" block className={styles.usedBtn} onClick={() => openForm("used")}>
                   <GraduationCap size={18} aria-hidden />I used this in a course
@@ -363,7 +448,7 @@ export function ResourceView({ id }: { id: string }) {
                 <p className={styles.usedHint}>Your report adds to the count the authors can cite.</p>
               </>
             ) : null}
-            {access === "verified" && reported ? (
+            {access === "verified" && reported && !isAuthor ? (
               <p className={styles.reported}>
                 <Check size={17} aria-hidden />
                 You reported using this in a course. Thanks.
@@ -502,7 +587,7 @@ export function ResourceView({ id }: { id: string }) {
                 ))}
               </ol>
             </Disclosure>
-            {!isAuthor ? (
+            {!inReview ? (
               <button type="button" className={styles.reportLink} onClick={() => openForm("report")}>
                 <Flag size={16} aria-hidden />
                 Report a problem
@@ -516,10 +601,10 @@ export function ResourceView({ id }: { id: string }) {
         <h2 id="rel-h" className={styles.h2}>
           Related materials
         </h2>
-        <DividedGrid min={300} className={styles.relatedGrid}>
-          {res.related.map((rid2) => {
-            const r = byId(rid2);
-            return r ? <ResourceCard key={r.id} resource={r} locked={!canGated} /> : null;
+        <DividedGrid of={3} className={styles.relatedGrid}>
+          {res.related.map((other) => {
+            const r = cat.get(other)?.r;
+            return r ? <ResourceCard key={r.id} resource={r} locked={demo.auth !== "verified"} /> : null;
           })}
         </DividedGrid>
       </section>
@@ -588,6 +673,20 @@ export function ResourceView({ id }: { id: string }) {
               <>
                 <Select label="What's wrong?" value={problem} onValueChange={setProblem} options={PROBLEMS.map((t) => ({ value: t, label: t }))} />
                 <TextField label="Details" optional multiline rows={4} value={details} onValueChange={setDetails} />
+                {demo.auth === "out" ? (
+                  <TextField
+                    label="Your email"
+                    description="We only use it to write back about this problem."
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onValueChange={(v) => {
+                      setEmail(v);
+                      setEmailError("");
+                    }}
+                    error={emailError || undefined}
+                  />
+                ) : null}
               </>
             )}
             <div className={styles.dialogActions}>

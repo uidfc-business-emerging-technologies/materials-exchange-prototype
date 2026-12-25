@@ -1,8 +1,7 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Ellipsis, Info, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
-import { useDemo } from "@/lib/demo";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Ellipsis, Info, Search, X } from "lucide-react";
+import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, Segmented, Select, TextField } from "@/components/ui/controls";
 import { MenuItem, MenuLinkItem, MenuPopup, MenuRoot, MenuSeparator, MenuTrigger, Modal, toast } from "@/components/ui/overlays";
@@ -34,6 +33,8 @@ export interface ActionSpec<T extends Row> {
   title?: (L: T[]) => string;
   body?: (L: T[]) => string;
   patch?: Partial<T>;
+  /** More to save, from the reason and note the admin gave. */
+  extra?: (x: T, given: { reason: string; note: string }) => Partial<T>;
   what: string;
   done: (n: number) => string;
 }
@@ -54,12 +55,16 @@ export interface Column<T> {
   header: string;
   Icon?: Icon;
   numeric?: boolean;
+  /** What to sort the column by; leave it out for a column that can't be sorted. */
+  sort?: (x: T) => string | number;
+  /** Largest or newest first on the first press. */
+  desc?: boolean;
   render: (x: T) => React.ReactNode;
 }
 
 export interface CollectionProps<T extends Row> {
-  storageKey: string;
-  seed: T[];
+  items: T[];
+  save: (patches: Record<string, Partial<T>>) => void;
   title: string;
   lead: string;
   countLine: (items: T[]) => string;
@@ -77,25 +82,13 @@ export interface CollectionProps<T extends Row> {
   rowName: (x: T) => string;
 }
 
-/** Applies the admin's saved edits (from this browser) on top of the sample rows. */
-export function useCollection<T extends Row>(storageKey: string, seed: T[]) {
-  const demo = useDemo();
-  const edits = demo.get<Record<string, Partial<T> & { deleted?: boolean }>>("edits-" + storageKey, {});
-  const items = useMemo(() => seed.filter((x) => !edits[x.id]?.deleted).map((x) => (edits[x.id] ? { ...x, ...edits[x.id] } : x)), [seed, edits]);
-  const save = (patches: Record<string, Partial<T> & { deleted?: boolean }>) => {
-    const next = { ...edits };
-    Object.entries(patches).forEach(([id, p]) => (next[id] = { ...(next[id] || {}), ...p }));
-    demo.set({ ["edits-" + storageKey]: next });
-  };
-  return { items, save };
-}
-
 export function AdminCollection<T extends Row>(p: CollectionProps<T>) {
-  const { items, save } = useCollection(p.storageKey, p.seed);
+  const { items, save } = p;
   const [q, setQ] = useState("");
   const [tab, setTab] = useState(p.filters[0].value);
   const [page, setPage] = useState(1);
   const [per, setPer] = useState(10);
+  const [order, setOrder] = useState<{ key: string; desc: boolean } | null>(null);
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const [dlg, setDlg] = useState<null | { kind: "details"; id: string } | { kind: "confirm"; key: string; ids: string[]; from: number }>(null);
   const [reason, setReason] = useState("");
@@ -104,7 +97,20 @@ export function AdminCollection<T extends Row>(p: CollectionProps<T>) {
 
   const test = (p.filters.find((f) => f.value === tab) || p.filters[0]).test;
   const query = q.trim().toLowerCase();
-  const list = items.filter(test).filter((x) => !query || p.searchText(x).toLowerCase().includes(query));
+  const by = p.columns.find((col) => col.key === order?.key)?.sort;
+  const found = items.filter(test).filter((x) => !query || p.searchText(x).toLowerCase().includes(query));
+  const list = by
+    ? found.slice().sort((x, y) => {
+        const [m, n] = [by(x), by(y)];
+        const c = typeof m === "number" && typeof n === "number" ? m - n : String(m).localeCompare(String(n));
+        return order?.desc ? -c : c;
+      })
+    : found;
+  const sortBy = (key: string) => {
+    const col = p.columns.find((x) => x.key === key);
+    setOrder(!col ? null : order?.key === key ? { key, desc: !order.desc } : { key, desc: !!col.desc });
+    setPage(1);
+  };
   const pages = Math.max(1, Math.ceil(list.length / per));
   const cur = Math.min(page, pages);
   const shown = list.slice((cur - 1) * per, cur * per);
@@ -115,12 +121,13 @@ export function AdminCollection<T extends Row>(p: CollectionProps<T>) {
 
   const apply = (key: string, ids: string[]) => {
     const sp = p.actions[key];
-    const why = sp.reasons && reason ? ": " + reason.charAt(0).toLowerCase() + reason.slice(1) : "";
+    const given = sp.reasons ? reason : sp.note ? note.trim() : "";
+    const why = given ? ": " + given.charAt(0).toLowerCase() + given.slice(1) : "";
     const patches: Record<string, Partial<T>> = {};
     ids.forEach((id) => {
       const x = items.find((y) => y.id === id);
       if (!x) return;
-      patches[id] = { ...(sp.patch || {}), history: [{ when: "Today", what: sp.what + why + " (Jamie Morales)" }, ...x.history] } as Partial<T>;
+      patches[id] = { ...(sp.patch || {}), ...sp.extra?.(x, { reason, note: note.trim() }), history: [{ when: "Today", what: sp.what + why + " (Jamie Morales)" }, ...x.history] } as Partial<T>;
     });
     save(patches);
     setDlg(null);
@@ -295,6 +302,19 @@ export function AdminCollection<T extends Row>(p: CollectionProps<T>) {
           }}
           options={p.filters.map((f) => ({ value: f.value, label: f.label, count: items.filter(f.test).length }))}
         />
+        {/* On a phone the rows stack, so there are no column headings to press. */}
+        <div className={c.sortPhone}>
+          <Select
+            label="Sort by"
+            value={order?.key || "none"}
+            onValueChange={(v) => {
+              const col = p.columns.find((x) => x.key === v);
+              setOrder(col ? { key: v, desc: !!col.desc } : null);
+              setPage(1);
+            }}
+            options={[{ value: "none", label: "Default order" }, ...p.columns.filter((x) => x.sort).map((x) => ({ value: x.key, label: x.header }))]}
+          />
+        </div>
       </div>
 
       {selIds.length ? (
@@ -313,10 +333,10 @@ export function AdminCollection<T extends Row>(p: CollectionProps<T>) {
       ) : null}
 
       <div className={a.tableWrap}>
-        <table className={a.table}>
-          <thead>
-            <tr>
-              <th scope="col" className={c.checkCol}>
+        <table role="table" className={[a.table, a.stackTable, c.rows].join(" ")}>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col" className={c.checkCol}>
                 <Checkbox
                   ariaLabel="Select all rows on this page"
                   checked={nOn > 0 && nOn === shownIds.length}
@@ -332,28 +352,38 @@ export function AdminCollection<T extends Row>(p: CollectionProps<T>) {
                 />
               </th>
               {p.columns.map((col) => (
-                <th key={col.key} scope="col" className={col.numeric ? a.num : undefined}>
-                  {col.Icon ? <col.Icon size={15} aria-hidden /> : null}
-                  {col.header}
+                <th key={col.key} role="columnheader" scope="col" className={col.numeric ? a.num : undefined} aria-sort={col.sort ? (order?.key === col.key ? (order.desc ? "descending" : "ascending") : "none") : undefined}>
+                  {col.sort ? (
+                    <button type="button" className={c.sortBtn} onClick={() => sortBy(col.key)}>
+                      {col.Icon ? <col.Icon size={15} aria-hidden /> : null}
+                      {col.header}
+                      {order?.key !== col.key ? <ArrowUpDown size={14} aria-hidden className={c.sortIdle} /> : order.desc ? <ArrowDown size={14} aria-hidden className={c.sortOn} /> : <ArrowUp size={14} aria-hidden className={c.sortOn} />}
+                    </button>
+                  ) : (
+                    <>
+                      {col.Icon ? <col.Icon size={15} aria-hidden /> : null}
+                      {col.header}
+                    </>
+                  )}
                 </th>
               ))}
-              <th scope="col">
+              <th role="columnheader" scope="col">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {shown.map((x) => (
-              <tr key={x.id} className={sel[x.id] ? c.rowOn : undefined}>
-                <td className={[a.middle, c.checkCol].join(" ")}>
+              <tr key={x.id} role="row" className={sel[x.id] ? c.rowOn : undefined}>
+                <td role="cell" className={[a.middle, c.checkCol].join(" ")}>
                   <Checkbox ariaLabel={"Select " + p.rowName(x)} checked={!!sel[x.id]} onCheckedChange={(v) => setSel((s) => ({ ...s, [x.id]: v }))} />
                 </td>
-                {p.columns.map((col) => (
-                  <td key={col.key} className={[a.middle, col.numeric ? a.num : ""].join(" ")}>
+                {p.columns.map((col, i) => (
+                  <td key={col.key} role="cell" data-label={i ? col.header : undefined} className={[a.middle, col.numeric ? a.num : ""].join(" ")}>
                     {col.render(x)}
                   </td>
                 ))}
-                <td className={a.middle}>
+                <td role="cell" className={[a.middle, c.menuCol].join(" ")}>
                   <MenuRoot modal={false}>
                     <MenuTrigger className={a.rowMenuBtn} aria-label={"Actions for " + p.rowName(x)}>
                       <Ellipsis size={18} aria-hidden />

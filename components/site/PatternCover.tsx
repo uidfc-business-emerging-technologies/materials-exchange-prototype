@@ -1,23 +1,12 @@
 "use client";
 
-import { TabbiedPattern } from "tabbied/react";
-import bloks from "tabbied/patterns/bloks";
-import comet from "tabbied/patterns/comet";
-import curl from "tabbied/patterns/curl";
-import maze from "tabbied/patterns/maze";
-import metro from "tabbied/patterns/metro";
-import mixtape from "tabbied/patterns/mixtape";
-import northstar from "tabbied/patterns/northstar";
-import terrain from "tabbied/patterns/terrain";
-import tesserae from "tabbied/patterns/tesserae";
-import trigram from "tabbied/patterns/trigram";
-import weave from "tabbied/patterns/weave";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { DisciplineKey } from "@/lib/data";
 import { useMotionPaused } from "@/lib/demo";
 import { hash01, paletteFor, patternSlugFor, type PatternSlug } from "@/lib/pattern";
 import styles from "./PatternCover.module.css";
 
-const DESIGNS = { bloks, comet, curl, maze, metro, mixtape, northstar, terrain, tesserae, trigram, weave } satisfies Record<PatternSlug, unknown>;
+const PatternArt = lazy(() => import("./PatternArt"));
 
 export interface PatternCoverProps {
   discipline: DisciplineKey;
@@ -43,10 +32,13 @@ export interface PatternCoverProps {
 
 /**
  * PatternCover: a Tabbied generative pattern sized by its box (set width and height with
- * `className` or `style`). Decorative and hidden from assistive technology.
+ * `className` or `style`). Decorative and hidden from assistive technology. The pattern is drawn
+ * in the browser, so its code loads after the page does, and the cover is plain until then.
  */
 export function PatternCover({ discipline, seed, kind, palette, transparent = false, options, cellSize = 32, motion = true, children, className, style }: PatternCoverProps) {
   const { paused } = useMotionPaused();
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const slug = kind || patternSlugFor(discipline);
   // Covers slowly drift to a new arrangement, like a live Tabbied pattern. Tabbied skips
   // this under prefers-reduced-motion, and the footer toggle pauses it.
@@ -54,16 +46,11 @@ export function PatternCover({ discipline, seed, kind, palette, transparent = fa
   const colors = paletteFor(discipline, palette);
   return (
     <div aria-hidden="true" className={[styles.cover, transparent ? styles.clear : "", className].filter(Boolean).join(" ")} style={style}>
-      <TabbiedPattern
-        pattern={DESIGNS[slug]}
-        seed={seed}
-        palette={transparent ? ["transparent", ...colors.slice(1)] : colors}
-        options={options}
-        cellSize={cellSize}
-        redrawInterval={interval}
-        paused={paused}
-        className={styles.pattern}
-      />
+      {ready ? (
+        <Suspense fallback={null}>
+          <PatternArt slug={slug} seed={seed} palette={transparent ? ["transparent", ...colors.slice(1)] : colors} options={options} cellSize={cellSize} redrawInterval={interval} paused={paused} />
+        </Suspense>
+      ) : null}
       {children}
     </div>
   );

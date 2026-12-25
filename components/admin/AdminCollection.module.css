@@ -138,5 +138,84 @@
 }
 
 .histWhen {
-  color: var(--text-4);
+  color: var(--text-3);
+}
+
+/* ---------- Sorting ---------- */
+.sortBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+
+.sortBtn:hover {
+  color: var(--ink);
+}
+
+.sortBtn .sortIdle,
+.sortBtn .sortOn {
+  margin: 0 0 0 5px;
+}
+
+.sortBtn .sortIdle {
+  color: #a6a7a6;
+}
+
+.sortBtn .sortOn {
+  color: var(--action);
+}
+
+.sortPhone {
+  display: none;
+}
+
+/* Stacked rows (admin.module.css): the checkbox and the menu sit beside the name. */
+@media (max-width: 760px) {
+  .sortPhone {
+    display: block;
+    flex: 1 1 100%;
+  }
+
+  .rows tbody tr {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 44px;
+    align-items: start;
+  }
+
+  .rows tbody td {
+    grid-column: 2 / -1;
+  }
+
+  .rows tbody td.checkCol {
+    grid-column: 1;
+    grid-row: 1;
+    width: auto;
+    padding-top: 12px;
+  }
+
+  .rows tbody td:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .rows tbody td.menuCol {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .rowOn {
+    margin: 0 -8px;
+    background: #f1f5fa;
+  }
+
+  .rows tbody tr.rowOn {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
 }

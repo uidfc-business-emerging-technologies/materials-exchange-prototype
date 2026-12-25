@@ -9,8 +9,8 @@
   --navy: #13294b;
   --text-2: #334155;
   --text-3: #475569;
-  --text-4: #64748b;
-  --text-5: #85848e;
+  --text-4: #576579;
+  --text-5: #6c707c;
   --border: #dddedd;
   --border-soft: #ebeceb;
   --border-strong: #8e9090;
@@ -26,6 +26,7 @@
   --action: #1d58a7;
   --action-hover: #13294b;
   --action-tint: #e8eef6;
+  /* White on this orange is only 3:1, so text on it is navy */
   --orange: #ff5f05;
   --orange-dark: #c84113;
 
@@ -71,6 +72,8 @@
 }
 
 html {
+  /* Keeps a field or link that gets the focus clear of the View as button in the corner */
+  scroll-padding-bottom: 72px;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -104,8 +107,9 @@ button {
 }
 
 /*
- * Text links have no underline. One appears while the pointer is over a link. Both rules have no
- * specificity, so any component that styles its own links (buttons, cards, the header menu) wins.
+ * Text links have no underline until the pointer is over one, except inside a paragraph, where color
+ * alone wouldn't set them apart from the words around them. None of these rules has any specificity,
+ * so any component that styles its own links (buttons, cards, the header menu) wins.
  */
 :where(a) {
   color: var(--action);
@@ -113,7 +117,7 @@ button {
   text-underline-offset: 3px;
 }
 
-:where(a:hover) {
+:where(a:hover, p a:not([class])) {
   text-decoration: underline;
 }
 
@@ -165,6 +169,7 @@ a:focus-visible {
   text-decoration: none;
 }
 
+.skip-link:focus,
 .skip-link:focus-visible {
   top: 12px;
 }

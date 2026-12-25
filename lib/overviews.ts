@@ -932,4 +932,64 @@ export const OVERVIEWS: Record<string, Overview> = {
       "Recommend practical controls for a volunteer-run organization.",
     ],
   },
+  "TME-0173": {
+    about: [
+      "Hartwell Clinics runs four outpatient clinics that share one billing office, one scheduling line, and one regional manager. The owner wants to close the clinic that loses the most money, but which clinic that is depends on how $1.2 million of shared cost is divided among them.",
+      "Students allocate the shared cost by visits, by revenue, and by activity, then compare the three rankings. In the second half of the class, teams advise the owner on which numbers belong in a decision to close a clinic, and which costs would stay either way.",
+    ],
+    objectives: ["Allocate shared costs with a single driver and with activity-based drivers.", "Explain how the choice of driver changes reported profit.", "Separate avoidable costs from allocated ones in a decision to close a location."],
+  },
+  "TME-0175": {
+    about: [
+      "This practice set gives students twelve short lease contracts, from a copier to a warehouse, and asks them to treat each one the way a lessee would. They decide whether each is a finance or operating lease, build the amortization schedule, and record the first year of entries.",
+      "The leases get harder as the set goes on: the last four include renewal options, an incentive payment, and a mid-year start.",
+    ],
+    objectives: ["Classify leases as finance or operating from the contract terms.", "Build a lease amortization schedule in Excel.", "Record a lessee's entries for the first year."],
+  },
+  "TME-0176": {
+    about: [
+      "Meridian Freight records every handoff of a shipment on a ledger it shares with its carriers and customers. Management tells the audit team that the ledger can't be changed, so there's no need to test revenue cutoff the usual way.",
+      "Students trace a sample of shipments through the ledger, find where people still type in the data, and decide which controls the auditor can rely on and which still need testing.",
+    ],
+    objectives: ["Explain what a shared ledger does and doesn't prove about a transaction.", "Identify where bad data can enter before it reaches the ledger.", "Plan tests of revenue cutoff for a company that uses one."],
+  },
+  "TME-0177": {
+    about: [
+      "Teams count a small warehouse set up in the classroom with labeled paper bins. Some bins are mislabeled, one is counted in cases instead of units, and a delivery arrives halfway through.",
+      "Each team reconciles its count to the perpetual records, then explains the three largest differences to a manager played by the instructor. The module needs no software and works in a flat classroom.",
+    ],
+    objectives: ["Plan and carry out a physical inventory count.", "Reconcile a count to perpetual records.", "Explain count differences and suggest a control for each one."],
+  },
+  "TME-0172": {
+    about: [
+      "Students receive a year of vendor payments and have to choose which ones an auditor should test. In Python, they stratify the payments by size, draw a monetary unit sample, and compare it with a simple random sample.",
+      "The exercise ends with a short memo that defends the sample size and explains what the results say about the payments that weren't tested.",
+    ],
+    objectives: ["Stratify a population of payments and draw a monetary unit sample with pandas.", "Choose and defend a sample size.", "Project the errors in a sample to the population."],
+  },
+  "TME-0169": {
+    about: [
+      "Working from one company's trial balance, students build a year-end tax provision in the order a tax department would: permanent differences, temporary differences, current tax, deferred tax, and the rate reconciliation.",
+      "Each step has a check figure, so teams can find their own errors before they move on.",
+    ],
+    objectives: ["Separate permanent from temporary differences.", "Calculate current and deferred tax expense.", "Prepare a rate reconciliation and explain its largest items."],
+  },
+  "TME-0170": {
+    about: [
+      "An analyst has three charts of the same sales data ready for the board. All three are accurate, and each tells a different story because of its axis, its time range, or what it leaves out.",
+      "Students decide which one to send and rewrite the caption so a reader can't misread it.",
+    ],
+    objectives: [],
+  },
+  "TME-0168": {
+    about: [
+      "In three short interviews, students take turns as the interviewer, the employee, and the observer. Each employee card says what the person knows and what they'll only admit when they're asked the right question.",
+      "The observer keeps notes on question types and body language, and leads the debrief.",
+    ],
+    objectives: ["Plan a fraud interview from general questions to specific ones.", "Recognize and avoid leading questions.", "Document an interview so that someone else can rely on it."],
+  },
+  "TME-0066": {
+    about: ["Six one-page cases, each based on a real fraud, ask students to find the pressure, the opportunity, and the rationalization. They work well as a warm-up or for a single class on fraud risk."],
+    objectives: ["Apply the fraud triangle to short fact patterns.", "Suggest a control that removes the opportunity in each case."],
+  },
 };

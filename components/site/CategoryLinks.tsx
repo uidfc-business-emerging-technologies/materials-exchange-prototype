@@ -33,8 +33,12 @@ export function CategoryLine({ type, className, ...rest }: DisciplineLinksProps 
       <Link href={filterHref("type", type)} className={className}>
         {type}
       </Link>
-      {" · "}
-      <DisciplineLinks {...rest} className={className} />
+      {rest.discipline ? (
+        <>
+          {" · "}
+          <DisciplineLinks {...rest} className={className} />
+        </>
+      ) : null}
     </>
   );
 }
